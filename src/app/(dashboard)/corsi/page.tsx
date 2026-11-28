@@ -107,6 +107,11 @@ import {
   PracticalGuide,
 } from '@/lib/course-data'
 import { askStudentAiAction, generateLessonQuizAction, QuizQuestion } from '@/app/actions/ai'
+import {
+  getMeetRecordingsAction,
+  addMeetRecordingAction,
+  deleteMeetRecordingAction,
+} from '@/app/actions/meet-recordings'
 import { CourseRegistration } from '@/types/index'
 import { StudentTasksZone } from '@/app/workshop-agenti/components/StudentTasksZone'
 import versionData from '../../../../version.json'
@@ -441,6 +446,15 @@ const REAL_ZOOM_RECORDINGS: ZoomRecording[] = [
     order: 12,
   },
 ]
+
+function getGoogleDriveEmbedUrl(url: string): string | null {
+  const clean = (url || '').trim()
+  const match =
+    clean.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/i) ||
+    clean.match(/drive\.google\.com\/(?:open|uc)\?[^#]*\bid=([a-zA-Z0-9_-]+)/i)
+  if (!match?.[1]) return null
+  return `https://drive.google.com/file/d/${match[1]}/preview`
+}
 
 const INITIAL_MEET_RECORDINGS: ZoomRecording[] = [
   {
@@ -888,15 +902,32 @@ function CorsiInnerContent() {
         }
       }
 
-      const savedMeet = localStorage.getItem('ti_aiuto_meet_recordings')
-      if (savedMeet !== null) {
-        const parsedMeet = JSON.parse(savedMeet)
-        if (Array.isArray(parsedMeet)) {
-          const existingIds = new Set(parsedMeet.map((m: ZoomRecording) => m.id))
-          const missingInitial = INITIAL_MEET_RECORDINGS.filter((m) => !existingIds.has(m.id))
-          setMeetRecordings([...parsedMeet, ...missingInitial])
-        }
-      }
+      // Caricamento Registrazioni Meet condivise dal server (con fallback a INITIAL_MEET_RECORDINGS)
+      getMeetRecordingsAction()
+        .then((res) => {
+          if (res.success) {
+            const deletedSet = new Set(res.deletedIds || [])
+            const serverItems = res.items || []
+            const existingIds = new Set(serverItems.map((m) => m.id))
+            const missingInitial = INITIAL_MEET_RECORDINGS.filter(
+              (m) => !deletedSet.has(m.id) && !existingIds.has(m.id)
+            )
+            setMeetRecordings([...serverItems, ...missingInitial])
+          }
+        })
+        .catch(() => {
+          const savedMeet = localStorage.getItem('ti_aiuto_meet_recordings')
+          if (savedMeet !== null) {
+            try {
+              const parsedMeet = JSON.parse(savedMeet)
+              if (Array.isArray(parsedMeet)) {
+                const existingIds = new Set(parsedMeet.map((m: ZoomRecording) => m.id))
+                const missingInitial = INITIAL_MEET_RECORDINGS.filter((m) => !existingIds.has(m.id))
+                setMeetRecordings([...parsedMeet, ...missingInitial])
+              }
+            } catch {}
+          }
+        })
 
       // Caricamento news & prompt tutorial da Supabase con fallback a INITIAL_BONUS_VIDEOS
       ;(async () => {
@@ -1922,41 +1953,54 @@ function CorsiInnerContent() {
     } catch (e) { }
   }
 
-  const handleSaveMeetRecording = (e: React.FormEvent) => {
+  const handleSaveMeetRecording = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!meetTitleInput.trim() || !meetUrlInput.trim()) return
 
-    const newMeet: ZoomRecording = {
-      id: `m-${Date.now()}`,
+    const res = await addMeetRecordingAction({
       title: meetTitleInput.trim(),
-      date: meetDateInput.trim() || new Date().toLocaleDateString('it-IT'),
+      date: meetDateInput.trim() || undefined,
       videoUrl: meetUrlInput.trim(),
-      description: meetDescInput.trim(),
-      order: meetRecordings.length + 1,
+      description: meetDescInput.trim() || undefined,
+    })
+
+    if (!res.success) {
+      alert(res.error || 'Errore durante il salvataggio della registrazione Meet')
+      return
     }
 
-    const updatedMeet = [newMeet, ...meetRecordings]
-    setMeetRecordings(updatedMeet)
-    try {
-      localStorage.setItem('ti_aiuto_meet_recordings', JSON.stringify(updatedMeet))
-    } catch (e) { }
+    const deletedSet = new Set(res.deletedIds || [])
+    const serverItems = res.items || [res.item]
+    const existingIds = new Set(serverItems.map((m) => m.id))
+    const missingInitial = INITIAL_MEET_RECORDINGS.filter(
+      (m) => !deletedSet.has(m.id) && !existingIds.has(m.id)
+    )
+    setMeetRecordings([...serverItems, ...missingInitial])
 
     setIsAddMeetModalOpen(false)
     setMeetTitleInput('')
     setMeetDateInput('')
     setMeetUrlInput('')
     setMeetDescInput('')
-    alert(`Registrazione Meet "${newMeet.title}" aggiunta con successo!`)
+    alert(`Registrazione Meet "${res.item.title}" aggiunta e pubblicata per tutti gli studenti!`)
   }
 
-  const handleDeleteMeet = (id: string, title: string) => {
+  const handleDeleteMeet = async (id: string, title: string) => {
     if (!confirm(`Sei sicuro di voler eliminare la registrazione Meet "${title}"?`)) return
-    const updatedMeet = meetRecordings.filter((m) => m.id !== id)
-    setMeetRecordings(updatedMeet)
+    const res = await deleteMeetRecordingAction(id)
+    if (!res.success) {
+      alert(res.error || 'Errore durante l\'eliminazione della registrazione Meet')
+      return
+    }
+
+    const deletedSet = new Set(res.deletedIds || [id])
+    const serverItems = res.items || []
+    const existingIds = new Set(serverItems.map((m) => m.id))
+    const missingInitial = INITIAL_MEET_RECORDINGS.filter(
+      (m) => !deletedSet.has(m.id) && !existingIds.has(m.id)
+    )
+    setMeetRecordings([...serverItems, ...missingInitial])
     if (activeMeetVideo?.id === id) setActiveMeetVideo(null)
-    try {
-      localStorage.setItem('ti_aiuto_meet_recordings', JSON.stringify(updatedMeet))
-    } catch (e) { }
   }
 
   const handleSaveBonusVideo = (e: React.FormEvent) => {
@@ -4243,30 +4287,57 @@ function CorsiInnerContent() {
             </div>
 
             {/* RIPRODUTTORE VIDEO MEET ATTIVO */}
-            {activeMeetVideo && (
-              <div className="bg-slate-950 p-4 rounded-2xl border border-slate-800 shadow-2xl space-y-3">
-                <div className="flex items-center justify-between text-white border-b border-slate-800 pb-2">
-                  <div className="flex items-center gap-2">
-                    <PlayCircle className="h-5 w-5 text-emerald-400" />
-                    <span className="font-bold text-sm">Riproduzione Live: {activeMeetVideo.title} ({activeMeetVideo.date})</span>
+            {activeMeetVideo && (() => {
+              const driveEmbedUrl = getGoogleDriveEmbedUrl(activeMeetVideo.videoUrl)
+              return (
+                <div className="bg-slate-950 p-4 rounded-2xl border border-slate-800 shadow-2xl space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-white border-b border-slate-800 pb-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <PlayCircle className="h-5 w-5 text-emerald-400 shrink-0" />
+                      <span className="font-bold text-sm truncate">Riproduzione Live: {activeMeetVideo.title} ({activeMeetVideo.date})</span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {driveEmbedUrl && (
+                        <a
+                          href={activeMeetVideo.videoUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 transition-colors"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                          <span>Apri su Drive</span>
+                        </a>
+                      )}
+                      <Button size="sm" variant="ghost" onClick={() => setActiveMeetVideo(null)} className="text-xs text-slate-400 hover:text-white">
+                        Chiudi Player
+                      </Button>
+                    </div>
                   </div>
-                  <Button size="sm" variant="ghost" onClick={() => setActiveMeetVideo(null)} className="text-xs text-slate-400 hover:text-white">
-                    Chiudi Player
-                  </Button>
-                </div>
 
-                <div className="aspect-video w-full rounded-xl overflow-hidden bg-black">
-                  <video
-                    key={activeMeetVideo.id}
-                    controls
-                    playsInline
-                    preload="metadata"
-                    src={activeMeetVideo.videoUrl}
-                    className="w-full h-full object-cover"
-                  />
+                  <div className="aspect-video w-full rounded-xl overflow-hidden bg-black">
+                    {driveEmbedUrl ? (
+                      <iframe
+                        key={activeMeetVideo.id}
+                        src={driveEmbedUrl}
+                        className="w-full h-full border-0"
+                        allow="autoplay; fullscreen"
+                        allowFullScreen
+                        title={activeMeetVideo.title}
+                      />
+                    ) : (
+                      <video
+                        key={activeMeetVideo.id}
+                        controls
+                        playsInline
+                        preload="metadata"
+                        src={activeMeetVideo.videoUrl}
+                        className="w-full h-full object-cover"
+                      />
+                    )}
+                  </div>
                 </div>
-              </div>
-            )}
+              )
+            })()}
 
             {/* LISTA SCHEDE REGISTRAZIONI MEET */}
             {meetRecordings.length === 0 ? (
