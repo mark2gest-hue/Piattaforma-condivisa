@@ -394,6 +394,9 @@ function AssistenzaInner() {
               const catInfo = getCategoryLabel(ticket.category)
               const statusInfo = getStatusBadge(ticket.status)
               const lastMsg = ticket.messages?.[ticket.messages.length - 1]
+              const displayLastMsg =
+                [...(ticket.messages || [])].reverse().find((m) => m.sender_type !== 'system') ||
+                lastMsg
 
               return (
                 <button
@@ -429,7 +432,9 @@ function AssistenzaInner() {
                       {ticket.subject}
                     </h3>
                     <p className="text-[11px] text-zinc-500 dark:text-zinc-400 line-clamp-1 mt-0.5">
-                      {lastMsg ? `${lastMsg.sender_name}: ${lastMsg.content}` : 'Nessun messaggio'}
+                      {displayLastMsg
+                        ? `${displayLastMsg.sender_name}: ${displayLastMsg.content}`
+                        : 'Nessun messaggio'}
                     </p>
                   </div>
 
@@ -606,6 +611,7 @@ function AssistenzaInner() {
             <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4 min-h-0">
               {(selectedTicket.messages || []).map((msg) => {
                 const isStaff = msg.sender_type === 'staff'
+                const isSystem = msg.sender_type === 'system'
                 return (
                   <div
                     key={msg.id}
@@ -618,10 +624,16 @@ function AssistenzaInner() {
                         {msg.sender_name}
                       </span>
                       <Badge
-                        variant={isStaff ? 'purple' : 'info'}
+                        variant={isSystem ? 'secondary' : isStaff ? 'purple' : 'info'}
                         className="text-[9px] px-1.5 py-0 uppercase"
                       >
-                        {isStaff ? 'Staff AIutiamoci' : selectedTicket.company_name ? 'B2B' : 'Studente'}
+                        {isSystem
+                          ? 'Sistema'
+                          : isStaff
+                          ? 'Staff AIutiamoci'
+                          : selectedTicket.company_name
+                          ? 'B2B'
+                          : 'Studente'}
                       </Badge>
                       <span style={{ fontFamily: 'var(--font-mono), monospace' }}>
                         {formatDate(msg.created_at)}
@@ -632,6 +644,8 @@ function AssistenzaInner() {
                       className={`p-3.5 rounded-lg text-xs sm:text-sm leading-relaxed whitespace-pre-wrap break-words ${
                         isStaff
                           ? 'bg-[#6366f1] text-white rounded-tr-xs'
+                          : isSystem
+                          ? 'bg-zinc-100 dark:bg-zinc-800/70 border border-[#e5e3dc] dark:border-white/[0.08] text-zinc-700 dark:text-zinc-300 rounded-tl-xs'
                           : 'bg-white dark:bg-[#141417] border border-[#e5e3dc] dark:border-white/[0.08] text-[#111113] dark:text-[#f4f4f5] rounded-tl-xs'
                       }`}
                     >

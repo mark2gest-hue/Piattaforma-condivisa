@@ -471,6 +471,7 @@ export function StudentSupportModal({
                   <div className="flex-1 overflow-y-auto p-4 space-y-3 min-h-0">
                     {(selectedTicket.messages || []).map((msg) => {
                       const isMine = msg.sender_type === 'student'
+                      const isSystem = msg.sender_type === 'system'
                       return (
                         <div
                           key={msg.id}
@@ -483,8 +484,11 @@ export function StudentSupportModal({
                               {isMine ? `${studentName} (Tu)` : msg.sender_name}
                             </span>
                             {!isMine && (
-                              <Badge variant="success" className="text-[9px] px-1.5 py-0">
-                                SUPPORTO
+                              <Badge
+                                variant={isSystem ? 'secondary' : 'success'}
+                                className="text-[9px] px-1.5 py-0"
+                              >
+                                {isSystem ? 'Sistema' : 'SUPPORTO'}
                               </Badge>
                             )}
                             <span>{formatDate(msg.created_at)}</span>
@@ -493,6 +497,8 @@ export function StudentSupportModal({
                             className={`p-3 rounded-2xl text-xs sm:text-sm leading-relaxed whitespace-pre-wrap break-words shadow-xs ${
                               isMine
                                 ? 'bg-indigo-600 text-white rounded-tr-xs'
+                                : isSystem
+                                ? 'bg-slate-100 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 rounded-tl-xs'
                                 : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-100 rounded-tl-xs'
                             }`}
                           >

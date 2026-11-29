@@ -64,6 +64,9 @@ export interface ResolvedStudentIdentity {
 }
 
 const LOCAL_SUPPORT_FILE = path.join(process.cwd(), '.support-tickets.json')
+const TICKET_RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000
+const TICKET_RATE_LIMIT_MAX = 5
+const studentTicketRateMap = new Map<string, number[]>()
 
 function readLocalTickets(): SupportTicketItem[] {
   try {
@@ -418,8 +421,29 @@ export async function createSupportTicketAction(input: {
     if (!subject || subject.length < 3) {
       return { success: false, error: 'Inserisci un oggetto sintetico (almeno 3 caratteri).' }
     }
+    if (subject.length > 160) {
+      return { success: false, error: "L'oggetto non può superare 160 caratteri." }
+    }
     if (!content || content.length < 3) {
       return { success: false, error: 'Scrivi i dettagli della tua richiesta.' }
+    }
+    if (content.length > 4000) {
+      return { success: false, error: 'Il messaggio non può superare 4000 caratteri.' }
+    }
+
+    const rateKey = (input.studentCode || '').trim().toUpperCase()
+    const nowRateMs = Date.now()
+    if (rateKey && rateKey !== 'TEAM-PREVIEW') {
+      const recent = (studentTicketRateMap.get(rateKey) || []).filter(
+        (ts) => ts > nowRateMs - TICKET_RATE_LIMIT_WINDOW_MS
+      )
+      if (recent.length >= TICKET_RATE_LIMIT_MAX) {
+        studentTicketRateMap.set(rateKey, recent)
+        return {
+          success: false,
+          error: 'Hai aperto troppi ticket negli ultimi minuti. Riprova tra poco.',
+        }
+      }
     }
 
     let requester: ResolvedStudentIdentity | null = null
@@ -442,15 +466,27 @@ export async function createSupportTicketAction(input: {
       return { success: false, error: 'Codice studente non valido o non attivo.' }
     }
 
+    if (rateKey && rateKey !== 'TEAM-PREVIEW') {
+      const recent = (studentTicketRateMap.get(rateKey) || []).filter(
+        (ts) => ts > nowRateMs - TICKET_RATE_LIMIT_WINDOW_MS
+      )
+      recent.push(nowRateMs)
+      studentTicketRateMap.set(rateKey, recent)
+    }
+
     const category: SupportCategory =
       input.category === 'didattica' || input.category === 'commerciale'
         ? input.category
         : 'tecnico'
 
     const { assignedTo, assignedName } = await resolveAutoAssignee(category)
-    const nowIso = new Date().toISOString()
+    const nowMs = Date.now()
+    const nowIso = new Date(nowMs).toISOString()
+    const ackIso = new Date(nowMs + 2).toISOString()
     const ticketId = crypto.randomUUID()
     const messageId = crypto.randomUUID()
+    const ackMessageId = crypto.randomUUID()
+    const ackContent = `Richiesta ricevuta e presa in carico. Il referente (${assignedName || 'Team AIutiamoci'}) ti risponderà al più presto.`
     const finalCompanyName = (input.companyName || requester.companyName || '').trim() || null
     const requesterType: 'student' | 'b2b' = finalCompanyName ? 'b2b' : 'student'
 
@@ -487,6 +523,16 @@ export async function createSupportTicketAction(input: {
           attachments: [],
           created_at: nowIso,
         },
+        {
+          id: ackMessageId,
+          ticket_id: ticketId,
+          sender_type: 'system',
+          sender_id: 'system-auto-ack',
+          sender_name: 'Assistenza AIutiamoci',
+          content: ackContent,
+          attachments: [],
+          created_at: ackIso,
+        },
       ],
     }
 
@@ -520,16 +566,28 @@ export async function createSupportTicketAction(input: {
       })
 
       if (!tErr) {
-        await (admin.from('support_messages') as any).insert({
-          id: messageId,
-          ticket_id: ticketId,
-          sender_type: 'student',
-          sender_id: requester.studentId,
-          sender_name: requester.name,
-          content,
-          attachments: [],
-          created_at: nowIso,
-        })
+        await (admin.from('support_messages') as any).insert([
+          {
+            id: messageId,
+            ticket_id: ticketId,
+            sender_type: 'student',
+            sender_id: requester.studentId,
+            sender_name: requester.name,
+            content,
+            attachments: [],
+            created_at: nowIso,
+          },
+          {
+            id: ackMessageId,
+            ticket_id: ticketId,
+            sender_type: 'system',
+            sender_id: 'system-auto-ack',
+            sender_name: 'Assistenza AIutiamoci',
+            content: ackContent,
+            attachments: [],
+            created_at: ackIso,
+          },
+        ])
       }
     } catch (dbErr) {
       console.warn('[createSupportTicketAction] Fallback su store locale:', dbErr)
