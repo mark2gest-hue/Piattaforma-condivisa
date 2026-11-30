@@ -1,8 +1,8 @@
 'use server'
 
 import { createClient } from '@/lib/supabase/server'
-import { requireAdmin } from '@/lib/supabase/auth-guards'
-import { callGemini } from './ai'
+import { requireAdmin, requireInternalMember } from '@/lib/supabase/auth-guards'
+import { callGemini } from '@/lib/gemini'
 import { autoIndexToSecondBrain, getKnowledgeItemsAction } from './knowledge'
 import { LESSON_SUMMARIES } from '@/lib/course-data'
 import { DEFAULT_KNOWLEDGE_ITEMS } from '@/lib/knowledge-data'
@@ -80,11 +80,7 @@ export async function generateMarketingCampaignAction(brief: MarketingBriefInput
   error?: string
 }> {
   try {
-    const supabase = await createClient()
-    const { data: { user }, error: authError } = await supabase.auth.getUser()
-    if (authError || !user) {
-      return { success: false, error: 'Non autorizzato: effettua il login per generare campagne' }
-    }
+    await requireInternalMember()
 
     const systemPrompt = `Sei l'architetto strategico di marketing di AIutiamoci ("Umani nel pensiero. Smart nell'azione.").
 Il tuo compito è elaborare una strategia di comunicazione profondamente UMANA, empatica, rassicurante e ad altissima fiducia.
@@ -469,11 +465,8 @@ export async function saveMarketingCampaignAction(
   campaignId?: string
 ) {
   try {
+    const { user } = await requireInternalMember()
     const supabase = await createClient()
-    const { data: { user }, error: authError } = await supabase.auth.getUser()
-    if (authError || !user) {
-      return { success: false, error: 'Non autorizzato: effettua il login per salvare la campagna' }
-    }
 
     let targetCampaignId = campaignId
 
@@ -618,11 +611,8 @@ ${plan.editorialPosts.map((p) => `- **${p.day} (${p.platform} - ${p.postType})**
 // 3. Recupera tutte le campagne marketing
 export async function getMarketingCampaignsAction() {
   try {
+    const { user } = await requireInternalMember()
     const supabase = await createClient()
-    const { data: { user }, error: authError } = await supabase.auth.getUser()
-    if (authError || !user) {
-      return { success: false, error: 'Non autorizzato', campaigns: [] }
-    }
 
     const { data, error } = await supabase
       .from('marketing_campaigns')
@@ -648,11 +638,8 @@ export async function getMarketingCampaignByIdAction(campaignId: string): Promis
   error?: string
 }> {
   try {
+    const { user } = await requireInternalMember()
     const supabase = await createClient()
-    const { data: { user }, error: authError } = await supabase.auth.getUser()
-    if (authError || !user) {
-      return { success: false, error: 'Non autorizzato' }
-    }
 
     const { data: campaign, error: cError } = await supabase
       .from('marketing_campaigns')
@@ -691,11 +678,8 @@ export async function publishPostViaN8nAction(formData: {
   mediaUrl?: string
 }) {
   try {
+    const { user } = await requireInternalMember()
     const supabase = await createClient()
-    const { data: { user }, error: authError } = await supabase.auth.getUser()
-    if (authError || !user) {
-      return { success: false, error: 'Non autorizzato' }
-    }
 
     const n8nWebhookUrl = process.env.N8N_MARKETING_WEBHOOK_URL?.trim() || ''
 
@@ -801,6 +785,7 @@ export async function generateSocialContentAction(formData: {
   lessonId?: number
 }) {
   try {
+    await requireInternalMember()
     const lessonTitle = formData.lessonId ? `Lezione ${formData.lessonId}` : 'Percorso Formativo AI'
     const targetTopic = formData.topic || lessonTitle
     const targetPostType = formData.postType || 'feed'
@@ -825,6 +810,12 @@ export async function getBufferProfilesAction(): Promise<{
   profiles?: Array<{ id: string; service: string; formatted_username: string }>
   error?: string
 }> {
+  try {
+    await requireInternalMember()
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Non autorizzato' }
+  }
+
   try {
     const rawToken = process.env.BUFFER_ACCESS_TOKEN
     const accessToken = rawToken ? rawToken.trim() : ''
@@ -925,11 +916,7 @@ export async function publishToBufferAction(formData: {
   mediaUrl?: string
 }) {
   try {
-    const supabase = await createClient()
-    const { data: { user }, error: authError } = await supabase.auth.getUser()
-    if (authError || !user) {
-      return { success: false, error: 'Non autorizzato: effettua il login per pubblicare su Buffer' }
-    }
+    await requireInternalMember()
 
     const rawToken = process.env.BUFFER_ACCESS_TOKEN
     const accessToken = rawToken ? rawToken.trim() : ''
@@ -1121,11 +1108,7 @@ export async function generateExpressSocialPostAction(params: {
   error?: string
 }> {
   try {
-    const supabase = await createClient()
-    const { data: { user }, error: authError } = await supabase.auth.getUser()
-    if (authError || !user) {
-      return { success: false, error: 'Non autorizzato: effettua il login per generare post' }
-    }
+    await requireInternalMember()
 
     const userPromptText = params.prompt?.trim() || 'Superare la paura di non capire l\'AI e imparare a usarla nel quotidiano'
     const targetFocus = params.targetFocus || 'studenti'
@@ -1421,6 +1404,7 @@ ${carouselSummary}
 
 export async function getMarketingRealMetricsAction() {
   try {
+    await requireInternalMember()
     const supabase = await createClient()
 
     // 1. Leads da waitlist_leads

@@ -1,7 +1,15 @@
+import crypto from 'crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/server'
+import { isInternalMemberSession } from '@/lib/supabase/auth-guards'
 
 export const dynamic = 'force-dynamic'
+
+function safeEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8')
+  const bufB = Buffer.from(b, 'utf8')
+  return bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB)
+}
 
 export async function GET(request: NextRequest) {
   return handleImapSync(request)
@@ -13,24 +21,24 @@ export async function POST(request: NextRequest) {
 
 async function handleImapSync(request: NextRequest) {
   try {
-    const authHeader = request.headers.get('authorization')
-    const cronSecret = process.env.CRON_SECRET
+    const authHeader = request.headers.get('authorization') || ''
+    const cronSecret = (process.env.CRON_SECRET || '').trim()
     const url = new URL(request.url)
-    const tokenQuery = url.searchParams.get('token')
+    const tokenQuery = url.searchParams.get('token') || ''
 
-    // Se è specificato un CRON_SECRET, valida se invocato come cron/n8n esterno senza cookie
-    if (cronSecret && (tokenQuery || authHeader)) {
-      const isBearerValid = authHeader === `Bearer ${cronSecret}`
-      const isTokenValid = tokenQuery === cronSecret
-      if (!isBearerValid && !isTokenValid) {
-        return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 })
-      }
+    const isCronAuthorized =
+      Boolean(cronSecret) &&
+      (safeEqual(authHeader, `Bearer ${cronSecret}`) || safeEqual(tokenQuery, cronSecret))
+    const isInternalUser = await isInternalMemberSession()
+
+    if (!isCronAuthorized && !isInternalUser) {
+      return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 })
     }
 
     let accounts: any[] = []
 
-    // Prova a leggere accounts dal body se presente (POST manuale dal frontend)
-    if (request.method === 'POST') {
+    // Prova a leggere accounts dal body se presente (solo da POST autenticato come membro interno)
+    if (request.method === 'POST' && isInternalUser === true) {
       try {
         const body = await request.json()
         if (body?.accounts && Array.isArray(body.accounts) && body.accounts.length > 0) {

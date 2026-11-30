@@ -902,8 +902,19 @@ function CorsiInnerContent() {
         }
       }
 
+      let initialStudentCode: string | undefined
+      try {
+        const savedStudentRaw = localStorage.getItem('ti_aiuto_active_student')
+        if (savedStudentRaw) {
+          const parsedSavedStudent = JSON.parse(savedStudentRaw)
+          if (parsedSavedStudent?.code) {
+            initialStudentCode = parsedSavedStudent.code
+          }
+        }
+      } catch {}
+
       // Caricamento Registrazioni Meet condivise dal server (con fallback a INITIAL_MEET_RECORDINGS)
-      getMeetRecordingsAction()
+      getMeetRecordingsAction(initialStudentCode)
         .then((res) => {
           if (res.success) {
             const deletedSet = new Set(res.deletedIds || [])
@@ -1057,7 +1068,7 @@ function CorsiInnerContent() {
             setSelectedCourseId('ai-pro')
           }
           if (parsedStudent.cohortId) {
-            getCorporateDetailsForStudentAction(parsedStudent.cohortId).then((cRes) => {
+            getCorporateDetailsForStudentAction(parsedStudent.cohortId, parsedStudent.code).then((cRes) => {
               if (cRes.success && cRes.cohort) {
                 setActiveCorporateCohort(cRes.cohort)
                 setCorporateCustomLessons(cRes.customLessons || [])
@@ -1531,7 +1542,7 @@ function CorsiInnerContent() {
     setQuizAnswers({})
 
     try {
-      const res = await generateLessonQuizAction(lesson.id, lesson.title)
+      const res = await generateLessonQuizAction(lesson.id, lesson.title, activeStudent?.code)
       if (res.success && res.quiz && res.quiz.length > 0) {
         setCurrentQuizQuestions(res.quiz)
       } else {
@@ -1806,9 +1817,23 @@ function CorsiInnerContent() {
       // Allinea e sincronizza immediatamente i progressi con Supabase
       await alignStudentProgress(dbStudent.code, dbStudent.student_name)
 
+      getMeetRecordingsAction(dbStudent.code)
+        .then((mRes) => {
+          if (mRes.success) {
+            const deletedSet = new Set(mRes.deletedIds || [])
+            const serverItems = mRes.items || []
+            const existingIds = new Set(serverItems.map((m) => m.id))
+            const missingInitial = INITIAL_MEET_RECORDINGS.filter(
+              (m) => !deletedSet.has(m.id) && !existingIds.has(m.id)
+            )
+            setMeetRecordings([...serverItems, ...missingInitial])
+          }
+        })
+        .catch(() => {})
+
       // Se lo studente appartiene a una Stanza Aziendale B2B, carichiamo la cohort e i video dedicati
       if ((dbStudent as any).cohort_id) {
-        getCorporateDetailsForStudentAction((dbStudent as any).cohort_id).then((cRes) => {
+        getCorporateDetailsForStudentAction((dbStudent as any).cohort_id, dbStudent.code).then((cRes) => {
           if (cRes.success && cRes.cohort) {
             setActiveCorporateCohort(cRes.cohort)
             setCorporateCustomLessons(cRes.customLessons || [])
@@ -2152,7 +2177,7 @@ function CorsiInnerContent() {
     setIsAiThinking(true)
 
     try {
-      const res = await askStudentAiAction(updatedHistory, activeLesson.id)
+      const res = await askStudentAiAction(updatedHistory, activeLesson.id, activeStudent?.code)
       const aiMsg = {
         id: `m-ai-${Date.now()}`,
         sender: 'Assistente @AI aiutiamoci',
@@ -2857,7 +2882,7 @@ function CorsiInnerContent() {
               required
               value={studentCodeInput}
               onChange={(e) => setStudentCodeInput(e.target.value)}
-              placeholder="Es. AI-START-8F92 oppure DEMO2026"
+              placeholder="Es. AI-START-8F92"
               className="text-center font-[family-name:var(--font-mono)] uppercase tracking-widest font-semibold text-sm h-10 bg-[#f7f6f3] dark:bg-[#141417] border-[#e5e3dc] dark:border-white/[0.08]"
             />
 

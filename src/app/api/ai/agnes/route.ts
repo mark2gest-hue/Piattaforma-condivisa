@@ -1,10 +1,21 @@
 import { NextResponse } from 'next/server';
+import { requireInternalMember } from '@/lib/supabase/auth-guards';
 
-const AGNES_API_KEY = process.env.AGNES_AI_API_KEY || 'sk-fmPPvOhtTYzKVNnwnHISSRIW9q3DghRukVd4UweDPQ3hhWOl';
+const AGNES_API_KEY = (process.env.AGNES_AI_API_KEY || '').trim();
 const AGNES_BASE_URL = 'https://apihub.agnes-ai.com/v1';
 
 export async function POST(req: Request) {
   try {
+    try {
+      await requireInternalMember();
+    } catch {
+      return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
+    }
+
+    if (!AGNES_API_KEY) {
+      return NextResponse.json({ error: 'AGNES_AI_API_KEY non configurata sul server' }, { status: 500 });
+    }
+
     const body = await req.json();
     const { action, prompt, model, size, taskId, messages, aspectRatio, mode } = body;
 
@@ -115,6 +126,9 @@ export async function POST(req: Request) {
 
     // 4. TASK STATUS CHECK (GET /v1/tasks/:id)
     if (action === 'status' && taskId) {
+      if (typeof taskId !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(taskId)) {
+        return NextResponse.json({ error: 'taskId non valido' }, { status: 400 });
+      }
       const response = await fetch(`${AGNES_BASE_URL}/tasks/${taskId}`, {
         method: 'GET',
         headers: {

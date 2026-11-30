@@ -1,12 +1,9 @@
 'use server'
 
-import { Resend } from 'resend'
 import { createClient } from '@/lib/supabase/server'
-import { requireAdmin } from '@/lib/supabase/auth-guards'
+import { requireAdmin, requireInternalMember } from '@/lib/supabase/auth-guards'
 import { autoIndexToSecondBrain } from '@/app/actions/knowledge'
-import { sendEmailWithFallback } from '@/lib/email-sender'
-
-const resend = new Resend(process.env.RESEND_API_KEY)
+import { sendSystemSharedEmail } from '@/lib/shared-email-service'
 
 export async function sendSharedEmail(formData: {
   to: string
@@ -21,82 +18,8 @@ export async function sendSharedEmail(formData: {
   }[]
 }) {
   try {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-
-    const chosenFrom = formData.from || process.env.RESEND_FROM_EMAIL || 'aiutiamoci Impresa <impresa@aiutiamoci.cloud>'
-    const isImpresa = chosenFrom.includes('impresa@') || chosenFrom.includes('mark2.cloud') || chosenFrom.includes('mar2.cloud')
-    
-    const replyToAddress = chosenFrom.includes('impresa@') ? 'impresa@aiutiamoci.cloud' : isImpresa ? 'info@mark2.cloud' : 'info@aiutiamoci.cloud'
-    const headerTitle = isImpresa ? 'aiutiamoci Impresa • Soluzioni AI per PMI' : 'aiutiamoci • Campus Formativo AI'
-    const footerText = isImpresa 
-      ? `aiutiamoci Impresa • Divisione Consulenza & Sviluppo AI<br>Per assistenza o informazioni contatta <a href="mailto:${replyToAddress}" style="color: #0284c7;">${replyToAddress}</a>.` 
-      : 'Ricevi questa email dalla piattaforma aiutiamoci.cloud.<br>Per assistenza rispondi direttamente a questa email o contatta info@aiutiamoci.cloud.'
-    const accentColor = isImpresa ? '#0ea5e9' : '#0284c7'
-
-    console.log(`[Resend] Invio email da: ${chosenFrom} (Reply-To: ${replyToAddress}) a: ${formData.to} | Oggetto: ${formData.subject} | Allegati: ${formData.attachments?.length || 0}`)
-
-    // Generazione HTML formattato pulito per supporto multi-part (HTML + Plain Text)
-    const formattedHtml = `
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <meta charset="utf-8">
-        <style>
-          body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background-color: #f8fafc; margin: 0; padding: 20px; color: #0f172a; }
-          .container { max-width: 580px; margin: 0 auto; background: #ffffff; border-radius: 12px; border: 1px solid #e2e8f0; padding: 28px; }
-          .header { font-size: 16px; font-weight: 800; color: #0f172a; margin-bottom: 20px; border-bottom: 2px solid ${accentColor}; padding-bottom: 12px; }
-          .content { font-size: 14px; line-height: 1.6; color: #334155; white-space: pre-wrap; }
-          .footer { margin-top: 28px; padding-top: 16px; border-top: 1px solid #f1f5f9; font-size: 12px; color: #94a3b8; }
-        </style>
-      </head>
-      <body>
-        <div class="container">
-          <div class="header">${headerTitle}</div>
-          <div class="content">${formData.body.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</div>
-          <div class="footer">
-            ${footerText}
-          </div>
-        </div>
-      </body>
-      </html>
-    `
-
-    // Invio con Dual-Engine Fallback (Resend primario -> Brevo automatico se quota superata o errore)
-    const sendResult = await sendEmailWithFallback({
-      from: chosenFrom,
-      to: formData.to,
-      replyTo: replyToAddress,
-      subject: formData.subject,
-      text: formData.body,
-      html: formattedHtml,
-      attachments: formData.attachments,
-      headers: {
-        'X-Entity-Ref-ID': `aiutiamoci-${Date.now()}`,
-      },
-    })
-
-    if (!sendResult.success) {
-      console.error('[Email Send Error (Entrambi i provider falliti)]:', sendResult.error)
-      return { success: false, error: sendResult.error || 'Errore invio email' }
-    }
-
-    console.log(`[Email Success] Inviata tramite ${sendResult.provider} - ID: ${sendResult.messageId}`)
-
-    // Salva l'email inviata nel database Supabase
-    await (supabase as any).from('emails').insert({
-      direction: 'outbound',
-      from_address: chosenFrom,
-      to_address: [formData.to],
-      subject: formData.subject,
-      body_text: formData.body,
-      status: 'sent',
-      thread_id: formData.threadId || null,
-      resend_id: sendResult.messageId,
-      created_by: user?.id || null,
-    })
-
-    return { success: true, resendId: sendResult.messageId, provider: sendResult.provider }
+    const { user } = await requireInternalMember()
+    return await sendSystemSharedEmail(formData, user.id)
   } catch (error: any) {
     console.error('Errore server in sendSharedEmail:', error)
     return { success: false, error: error.message || 'Errore interno del server' }
@@ -105,6 +28,7 @@ export async function sendSharedEmail(formData: {
 
 export async function updateEmailStatus(emailId: string, status: 'received' | 'read' | 'archived') {
   try {
+    await requireInternalMember()
     const supabase = await createClient()
     const { error } = await (supabase as any)
       .from('emails')
@@ -121,6 +45,7 @@ export async function updateEmailStatus(emailId: string, status: 'received' | 'r
 
 export async function moveToTrash(emailId: string) {
   try {
+    await requireInternalMember()
     const supabase = await createClient()
     const { error } = await (supabase as any)
       .from('emails')
@@ -137,6 +62,7 @@ export async function moveToTrash(emailId: string) {
 
 export async function moveToTrashBulk(emailIds: string[]) {
   try {
+    await requireInternalMember()
     if (!emailIds || emailIds.length === 0) return { success: true, count: 0 }
     const supabase = await createClient()
     const { error } = await (supabase as any)
@@ -158,6 +84,7 @@ export async function restoreFromTrash(emailId: string) {
 
 export async function restoreFromTrashBulk(emailIds: string[]) {
   try {
+    await requireInternalMember()
     if (!emailIds || emailIds.length === 0) return { success: true, count: 0 }
     const supabase = await createClient()
     const { error } = await (supabase as any)
@@ -292,6 +219,7 @@ export async function deleteSharedEmailsBulk(emailIds: string[]) {
 
 export async function markEmailsAsReadBulk(emailIds: string[]) {
   try {
+    await requireInternalMember()
     if (!emailIds || emailIds.length === 0) return { success: true, count: 0 }
     const supabase = await createClient()
     const { error } = await (supabase as any)
@@ -317,6 +245,7 @@ export async function unarchiveSharedEmail(emailId: string) {
 
 export async function archiveEmailsBulk(emailIds: string[]) {
   try {
+    await requireInternalMember()
     if (!emailIds || emailIds.length === 0) return { success: true, count: 0 }
     const supabase = await createClient()
     const { error } = await (supabase as any)
@@ -334,6 +263,7 @@ export async function archiveEmailsBulk(emailIds: string[]) {
 
 export async function unarchiveEmailsBulk(emailIds: string[]) {
   try {
+    await requireInternalMember()
     if (!emailIds || emailIds.length === 0) return { success: true, count: 0 }
     const supabase = await createClient()
     const { error } = await (supabase as any)
@@ -367,6 +297,7 @@ export async function analyzeEmailWithAI(emailData: {
   toAddress?: string
 }): Promise<{ success: boolean; analysis?: EmailAIAnalysis; error?: string }> {
   try {
+    await requireInternalMember()
     const apiKey =
       process.env.GEMINI_API_KEY ||
       process.env.GOOGLE_GENERATIVE_AI_API_KEY ||
@@ -502,11 +433,8 @@ ${parsedData.suggestedReply}`,
 
 export async function getImapAccountsConfig(): Promise<{ success: boolean; accounts?: any[]; error?: string }> {
   try {
+    await requireInternalMember()
     const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) {
-      return { success: false, error: 'Non autenticato' }
-    }
 
     // Cerchiamo la configurazione nel DB per categoria univoca di sistema
     const { data } = await supabase
@@ -535,11 +463,8 @@ export async function getImapAccountsConfig(): Promise<{ success: boolean; accou
 
 export async function saveImapAccountsConfig(accounts: any[]): Promise<{ success: boolean; error?: string }> {
   try {
+    await requireInternalMember()
     const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) {
-      return { success: false, error: 'Non autenticato' }
-    }
 
     // Cerchiamo se esiste già un record
     const { data: existing } = await supabase

@@ -1,10 +1,12 @@
 'use server'
 
+import crypto from 'crypto'
 import fs from 'fs'
 import path from 'path'
 import { createClient, createAdminClient } from '@/lib/supabase/server'
+import { requireInternalMember } from '@/lib/supabase/auth-guards'
 import { generateNvidiaCompletion } from '@/lib/nvidia'
-import { resolveStudentIdentityByCode } from '@/app/actions/support'
+import { resolveStudentIdentityByCode } from '@/lib/student-identity'
 import { getAllPushSubscriptions, sendWebPushNotification } from '@/lib/web-push'
 
 export interface ChatMetadataItem {
@@ -533,14 +535,7 @@ export async function createCustomChannelAction(input: {
   memberIds: string[]
 }) {
   try {
-    const supabase = await createClient()
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
-
-    if (!user) {
-      return { success: false, error: 'Non autorizzato' }
-    }
+    const { user } = await requireInternalMember()
 
     const slug = input.name
       .trim()
@@ -694,7 +689,7 @@ export async function inviteCollaboratorAction(input: {
 
     const email = input.email.trim().toLowerCase()
     const fullName = input.fullName.trim()
-    const pwd = input.tempPassword?.trim() || 'Collab!2026!'
+    const pwd = input.tempPassword?.trim() || `${crypto.randomBytes(9).toString('base64url')}!A1`
 
     if (!email || !email.includes('@')) {
       return { success: false, error: 'Indirizzo email non valido' }

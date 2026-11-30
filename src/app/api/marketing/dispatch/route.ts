@@ -1,8 +1,15 @@
 import { NextResponse } from 'next/server';
 import { sendTelegramMessage, sendTelegramPhoto, sendTelegramVideo, escapeHtml } from '@/lib/telegram';
+import { requireInternalMember } from '@/lib/supabase/auth-guards';
 
 export async function POST(req: Request) {
   try {
+    try {
+      await requireInternalMember();
+    } catch {
+      return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
+    }
+
     const { title, creator, target, postCopy, firstComment, imageUrl, videoUrl } = await req.json();
 
     const creatorBadge = creator === 'stefano' ? '👔 STEFANO (B2B & PMI)' : '🧑‍💻 LORENZO (Community & Corsi)';

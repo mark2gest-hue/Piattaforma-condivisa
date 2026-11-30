@@ -52,7 +52,6 @@ export function Sidebar({
   const isExpanded = isPinned || isHovered
   const [teamCount, setTeamCount] = useState<number>(3)
   const [teamSubtitle, setTeamSubtitle] = useState<string>('2 Dev • 1 Business')
-  const [userNameSlug, setUserNameSlug] = useState<string>('marco')
   const [currentUserRole, setCurrentUserRole] = useState<string>('member')
   const supabase = createClient()
 
@@ -150,8 +149,8 @@ export function Sidebar({
     },
     {
       id: 'marketing',
-      label: 'Marketing & Video',
-      subtitle: 'Autopilot Social & Video AI',
+      label: 'Marketing & Social',
+      subtitle: 'Autopilot Social & Campagne',
       icon: Megaphone,
       items: [
         {
@@ -159,13 +158,6 @@ export function Sidebar({
           subtitle: 'Lorenzo & Stefano • Autopilot',
           href: '/growth-studio',
           icon: Megaphone,
-          badge: null,
-        },
-        {
-          title: 'Video Studio Factory',
-          subtitle: 'Neural Video & HyperFrames',
-          href: `https://video.aiutiamoci.cloud/?auth_pin=2026&user=${userNameSlug}`,
-          icon: Video,
           badge: null,
         },
       ],
@@ -284,12 +276,12 @@ export function Sidebar({
     fetchOpenSupportTickets()
     fetchUnreadChat()
 
-    const checkUserSlug = async () => {
+    const checkUserRole = async () => {
       const { data: { user } } = await supabase.auth.getUser()
       if (user) {
         const { data: profile } = await (supabase as any)
           .from('profiles')
-          .select('full_name, role')
+          .select('role')
           .eq('id', user.id)
           .maybeSingle()
 
@@ -298,18 +290,9 @@ export function Sidebar({
             ? 'collaborator'
             : profile?.role || user.user_metadata?.role || 'member'
         setCurrentUserRole(role)
-
-        const fullName = (profile?.full_name || user.email || '').toLowerCase()
-        if (fullName.includes('lorenzo')) {
-          setUserNameSlug('lorenzo')
-        } else if (fullName.includes('stefano')) {
-          setUserNameSlug('stefano')
-        } else {
-          setUserNameSlug('marco')
-        }
       }
     }
-    checkUserSlug()
+    checkUserRole()
 
     const handleChatReadEvent = () => {
       fetchUnreadChat()
@@ -526,23 +509,17 @@ export function Sidebar({
                           (pathname === item.href ||
                             (item.href !== '/lavori' && pathname.startsWith(item.href)))
                         const ItemIcon = item.icon
-
-                        return (
-                          <Link
-                            key={item.href}
-                            href={item.href}
-                            target={isExternal ? '_blank' : undefined}
-                            rel={isExternal ? 'noopener noreferrer' : undefined}
-                            onClick={() => {
-                              if (isOpenMobile && onCloseMobile) onCloseMobile()
-                            }}
-                            className={cn(
-                              'group/item relative flex items-center justify-between rounded-md px-2.5 py-1.5 transition-colors duration-150 border',
-                              isActive
-                                ? 'bg-[#1f1f24] text-[#f4f4f5] border-white/[0.08] font-semibold'
-                                : 'text-zinc-400 hover:bg-[#1f1f24]/80 hover:text-[#f4f4f5] border-transparent'
-                            )}
-                          >
+                        const itemClassName = cn(
+                          'group/item relative flex items-center justify-between rounded-md px-2.5 py-1.5 transition-colors duration-150 border',
+                          isActive
+                            ? 'bg-[#1f1f24] text-[#f4f4f5] border-white/[0.08] font-semibold'
+                            : 'text-zinc-400 hover:bg-[#1f1f24]/80 hover:text-[#f4f4f5] border-transparent'
+                        )
+                        const handleItemClick = () => {
+                          if (isOpenMobile && onCloseMobile) onCloseMobile()
+                        }
+                        const itemContent = (
+                          <>
                             {/* Barretta netta laterale su voce attiva */}
                             {isActive && (
                               <span className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-4 bg-[#6366f1] rounded-r" />
@@ -590,6 +567,28 @@ export function Sidebar({
                                 {item.badge}
                               </span>
                             )}
+                          </>
+                        )
+
+                        return isExternal ? (
+                          <a
+                            key={item.href}
+                            href={item.href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={handleItemClick}
+                            className={itemClassName}
+                          >
+                            {itemContent}
+                          </a>
+                        ) : (
+                          <Link
+                            key={item.href}
+                            href={item.href}
+                            onClick={handleItemClick}
+                            className={itemClassName}
+                          >
+                            {itemContent}
                           </Link>
                         )
                       })}

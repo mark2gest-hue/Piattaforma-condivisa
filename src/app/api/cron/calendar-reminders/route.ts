@@ -1,8 +1,15 @@
+import crypto from 'crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/server'
 import { sendTelegramMessage, escapeHtml } from '@/lib/telegram'
 
 export const dynamic = 'force-dynamic'
+
+function safeEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8')
+  const bufB = Buffer.from(b, 'utf8')
+  return bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB)
+}
 
 /**
  * Cron Endpoint: Notifica Telegram a -15 minuti dall'inizio degli eventi di calendario
@@ -18,15 +25,17 @@ export async function POST(req: NextRequest) {
 
 async function handleCheckReminders(req: NextRequest) {
   try {
-    const authHeader = req.headers.get('authorization')
-    const cronSecret = process.env.CRON_SECRET
+    const cronSecret = (process.env.CRON_SECRET || '').trim()
+    if (!cronSecret) {
+      return NextResponse.json({ error: 'CRON_SECRET non configurato' }, { status: 500 })
+    }
 
-    if (cronSecret && authHeader !== `Bearer ${cronSecret}`) {
-      const url = new URL(req.url)
-      const tokenQuery = url.searchParams.get('token')
-      if (tokenQuery !== cronSecret) {
-        return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 })
-      }
+    const authHeader = req.headers.get('authorization') || ''
+    const url = new URL(req.url)
+    const tokenQuery = url.searchParams.get('token') || ''
+
+    if (!safeEqual(authHeader, `Bearer ${cronSecret}`) && !safeEqual(tokenQuery, cronSecret)) {
+      return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 })
     }
 
     const admin = createAdminClient()

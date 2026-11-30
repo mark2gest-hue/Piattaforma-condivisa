@@ -1,13 +1,26 @@
+import crypto from 'crypto'
 import { NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/server'
-import { sendSharedEmail } from '@/app/(dashboard)/posta/actions'
+import { sendSystemSharedEmail } from '@/lib/shared-email-service'
+
+function safeEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8')
+  const bufB = Buffer.from(b, 'utf8')
+  return bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB)
+}
 
 export async function POST(request: Request) {
   try {
-    const authHeader = request.headers.get('authorization')
-    const secretApiKey = process.env.AUTO_ENROLL_API_KEY || 'aiutiamoci_atoma_secret_2026'
+    const secretApiKey = (process.env.AUTO_ENROLL_API_KEY || '').trim()
+    if (!secretApiKey) {
+      return NextResponse.json(
+        { error: 'AUTO_ENROLL_API_KEY non configurata' },
+        { status: 500 }
+      )
+    }
 
-    if (authHeader !== `Bearer ${secretApiKey}`) {
+    const authHeader = request.headers.get('authorization') || ''
+    if (!safeEqual(authHeader, `Bearer ${secretApiKey}`)) {
       return NextResponse.json(
         { error: 'Non autorizzato. API Key non valida.' },
         { status: 401 }
@@ -40,14 +53,13 @@ export async function POST(request: Request) {
         success: true,
         isExisting: true,
         message: `Studente ${cleanName} già iscritto con codice esistente.`,
-        code: existingStudent.code,
         tier: existingStudent.access_tier,
       })
     }
 
     // 2. Genera codice univoco (AI-START-XXXX o AI-PRO-XXXX)
     const prefix = tier === 'ai-pro' ? 'AI-PRO' : tier === 'both' ? 'AI-ALL' : 'AI-START'
-    const randomHex = Math.floor(1000 + Math.random() * 9000).toString(16).toUpperCase()
+    const randomHex = crypto.randomBytes(4).toString('hex').toUpperCase()
     const generatedCode = `${prefix}-${randomHex}`
 
     const courseTitle = tier === 'ai-pro'
@@ -96,7 +108,7 @@ export async function POST(request: Request) {
     const emailSubject = `Il tuo Codice di Accesso ad AI Start: ${generatedCode}`
     const emailBody = `Gentile ${cleanName},\n\nti confermiamo l'avvenuta ricezione del tuo ordine${orderId ? ` (#${orderId})` : ''} e l'attivazione immediata del tuo account per:\n👉 ${tierDesc}\n\nEcco il tuo CODICE DI ACCESSO UNIVOCO:\n🔑 ${generatedCode}\n\nPer iniziare subito:\n1. Vai su: https://aiutiamoci.cloud/corsi\n2. Clicca su "Accedi con Codice Studente"\n3. Inserisci il codice sopra per sbloccare tutte le 20 video-lezioni, il tutor @AI e l'esame finale con Certificato EQF.\n\nPer qualsiasi supporto, rispondiamo direttamente a questa email o nel gruppo Telegram dedicato.\n\nBuono studio e benvenuto a bordo!\nTeam aiutiamoci.cloud`
 
-    await sendSharedEmail({
+    await sendSystemSharedEmail({
       to: cleanEmail,
       subject: emailSubject,
       body: emailBody,

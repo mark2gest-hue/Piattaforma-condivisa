@@ -158,27 +158,12 @@ export default function PostaCondivisaPage() {
         const dbRes = await getImapAccountsConfig()
         if (dbRes.success && dbRes.accounts && Array.isArray(dbRes.accounts) && dbRes.accounts.length > 0) {
           savedAccounts = dbRes.accounts
-          // Sincronizza anche localmente per velocità
-          localStorage.setItem('piattaforma_imap_accounts', JSON.stringify(dbRes.accounts))
         }
       } catch (e) {
         console.warn('Errore lettura IMAP da DB:', e)
       }
 
-      // 2. Se vuoto su DB, prova da localStorage
-      if (savedAccounts.length === 0) {
-        const saved = localStorage.getItem('piattaforma_imap_accounts')
-        if (saved) {
-          try {
-            const parsed = JSON.parse(saved)
-            if (Array.isArray(parsed)) {
-              savedAccounts = parsed
-            }
-          } catch (e) {
-            console.error('Errore parsing accounts IMAP salvati', e)
-          }
-        }
-      }
+      localStorage.removeItem('piattaforma_imap_accounts')
 
       // 3. Esegui il merge con la lista di DEFAULT_IMAP_ACCOUNTS
       if (savedAccounts.length > 0) {
@@ -866,11 +851,9 @@ export default function PostaCondivisaPage() {
 
   const handleSaveImapAccounts = async (e: React.FormEvent) => {
     e.preventDefault()
-    // 1. Salva localmente per reattività immediata
-    localStorage.setItem('piattaforma_imap_accounts', JSON.stringify(imapAccounts))
     setIsImapModalOpen(false)
 
-    // 2. Salva in modo permanente nel database Supabase (così non si cancellano mai più)
+    // Salva in modo permanente nel database Supabase (così non si cancellano mai più)
     try {
       await saveImapAccountsConfig(imapAccounts)
     } catch (err) {

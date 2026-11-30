@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { GoogleGenerativeAI } from '@google/generative-ai'
+import { requireInternalMember } from '@/lib/supabase/auth-guards'
 
 export interface EmailAnalysisResult {
   category: 'urgente' | 'supporto' | 'commerciale' | 'informativo' | 'spam'
@@ -13,6 +14,12 @@ export interface EmailAnalysisResult {
 
 export async function POST(req: NextRequest) {
   try {
+    try {
+      await requireInternalMember()
+    } catch {
+      return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 })
+    }
+
     const apiKey =
       process.env.GEMINI_API_KEY ||
       process.env.GOOGLE_GENERATIVE_AI_API_KEY ||

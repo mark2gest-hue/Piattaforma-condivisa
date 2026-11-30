@@ -1,9 +1,10 @@
 'use server'
 
 import { createClient, createAdminClient } from '@/lib/supabase/server'
+import { requireInternalMember, requireTeamMember } from '@/lib/supabase/auth-guards'
 import { sendTelegramMessage, escapeHtml } from '@/lib/telegram'
-import { sendSharedEmail } from '@/app/(dashboard)/posta/actions'
-import { resolveStudentIdentityByCode } from '@/app/actions/support'
+import { sendSystemSharedEmail } from '@/lib/shared-email-service'
+import { resolveStudentIdentityByCode } from '@/lib/student-identity'
 import { getCollaboratorIdsAction, getCustomChannelByNameAction } from '@/app/actions/chat'
 import {
   getOrCreateVapidKeys,
@@ -33,12 +34,7 @@ export async function getCurrentUserProfileName(): Promise<string> {
 
 export async function sendTelegramNotificationAction(message: string) {
   try {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-
-    if (!user) {
-      return { success: false, error: 'Non autorizzato' }
-    }
+    await requireInternalMember()
 
     return await sendTelegramMessage(message)
   } catch (error: any) {
@@ -54,6 +50,7 @@ export async function notifyCalendarEventCreatedAction(event: {
   category?: string
 }) {
   try {
+    await requireInternalMember()
     const userName = await getCurrentUserProfileName()
     const timeInfo = event.time ? ` alle ore ${event.time}` : ''
     const categoryInfo = event.category ? ` [${event.category.toUpperCase()}]` : ''
@@ -73,6 +70,7 @@ export async function notifyCalendarEventCreatedAction(event: {
 
 export async function notifyFileUploadAction(fileName: string, isFolder: boolean = false, uploaderName?: string) {
   try {
+    await requireInternalMember()
     const userName = uploaderName || (await getCurrentUserProfileName())
     const icon = isFolder ? '📁' : '📄'
     const actionLabel = isFolder ? 'Nuova Cartella Creata' : 'Nuovo File Caricato'
@@ -190,29 +188,10 @@ export async function notifyChatMessageAction(
   }
 ) {
   try {
-    let senderUserId: string | undefined
-    let isInternalStaffSender = false
+    const { user, profile } = await requireTeamMember()
+    const senderUserId = user.id
+    const isInternalStaffSender = profile.role !== 'collaborator'
     let userName = senderName
-
-    try {
-      const client = await createClient()
-      const { data: { user } } = await client.auth.getUser()
-      if (user) {
-        senderUserId = user.id
-        const admin = createAdminClient()
-        const { data: prof } = await (admin.from('profiles') as any)
-          .select('role')
-          .eq('id', user.id)
-          .maybeSingle()
-        const role =
-          user.user_metadata?.role === 'collaborator'
-            ? 'collaborator'
-            : prof?.role || user.user_metadata?.role || 'member'
-        isInternalStaffSender = role !== 'collaborator'
-      }
-    } catch {
-      // Ignora errore lettura sessione utente
-    }
 
     if (!userName) {
       userName = await getCurrentUserProfileName()
@@ -301,7 +280,7 @@ export async function notifyChatMessageAction(
           const preview = content.length > 600 ? `${content.slice(0, 600)}...` : content
           const outcomes = await Promise.allSettled(
             students.map((st) =>
-              sendSharedEmail({
+              sendSystemSharedEmail({
                 to: st.email,
                 subject: `📢 Avviso importante in #community-studenti — ${userName}`,
                 body: `Ciao ${st.name},\n\n${userName} ha pubblicato un avviso importante nel canale #community-studenti su AIutiamoci Academy:\n\n"${preview}"\n\n👉 Leggi e rispondi direttamente nell'Area Corsisti:\nhttps://aiutiamoci.cloud/corsi?community=1\n\nA presto,\nTeam AIutiamoci`,
@@ -338,7 +317,7 @@ export async function notifyChatMessageAction(
           const channelUrl = `https://aiutiamoci.cloud/corsi?channel=${encodeURIComponent(channel)}`
           const outcomes = await Promise.allSettled(
             Array.from(uniqueByEmail.values()).map((st) =>
-              sendSharedEmail({
+              sendSystemSharedEmail({
                 to: st.email,
                 subject: `📢 Nuovo messaggio in #${channel} — ${userName}`,
                 body: `Ciao ${st.name},\n\n${userName} ha pubblicato un avviso importante nel canale riservato #${channel} su AIutiamoci Academy:\n\n"${preview}"\n\n👉 Leggi e rispondi direttamente nell'Area Corsisti:\n${channelUrl}\n\nA presto,\nTeam AIutiamoci`,
@@ -365,7 +344,7 @@ export async function notifyChatMessageAction(
           }
 
           const preview = content.length > 600 ? `${content.slice(0, 600)}...` : content
-          await sendSharedEmail({
+          await sendSystemSharedEmail({
             to: studentInfo.email,
             subject: `💬 Nuovo messaggio privato da ${userName} su AIutiamoci Academy`,
             body: `Ciao ${studentInfo.name},\n\nhai ricevuto un nuovo messaggio privato 1-a-1 da ${userName}:\n\n"${preview}"\n\n👉 Rispondi direttamente dalla tua Area Corsisti:\nhttps://aiutiamoci.cloud/corsi?chat=dm\n\nA presto,\nTeam AIutiamoci`,

@@ -1,8 +1,16 @@
+import crypto from 'crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { GoogleGenerativeAI } from '@google/generative-ai'
 import { createClient } from '@supabase/supabase-js'
+import { isInternalMemberSession } from '@/lib/supabase/auth-guards'
 
 export const dynamic = 'force-dynamic'
+
+function safeEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8')
+  const bufB = Buffer.from(b, 'utf8')
+  return bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB)
+}
 
 function getSupabaseAdmin() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL || ''
@@ -20,6 +28,22 @@ export async function GET(req: NextRequest) {
 
 async function handleGenerateUpdates(req: NextRequest) {
   try {
+    const authHeader = req.headers.get('authorization') || ''
+    const cronSecret = (process.env.CRON_SECRET || '').trim()
+    const tokenQuery = new URL(req.url).searchParams.get('token') || ''
+
+    const isCronAuthorized =
+      Boolean(cronSecret) &&
+      (safeEqual(authHeader, `Bearer ${cronSecret}`) || safeEqual(tokenQuery, cronSecret))
+    const isInternalUser = !isCronAuthorized ? await isInternalMemberSession() : false
+
+    if (!cronSecret && !isInternalUser) {
+      return NextResponse.json({ error: 'CRON_SECRET non configurato' }, { status: 500 })
+    }
+    if (!isCronAuthorized && !isInternalUser) {
+      return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 })
+    }
+
     const supabase = getSupabaseAdmin()
     const now = new Date()
     const dateStr = now.toLocaleDateString('it-IT')

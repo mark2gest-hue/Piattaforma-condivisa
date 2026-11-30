@@ -35,11 +35,30 @@ export async function getAuthenticatedProfile() {
     throw new Error('Accesso negato: profilo utente non attivo o non trovato.')
   }
 
+  if (profile.is_agent !== true) {
+    const { data: aalData } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel()
+    const requireMfa =
+      process.env.REQUIRE_TEAM_MFA === 'true' ||
+      process.env.NEXT_PUBLIC_REQUIRE_TEAM_MFA === 'true'
+
+    if (
+      aalData &&
+      aalData.currentLevel !== 'aal2' &&
+      (aalData.nextLevel === 'aal2' || requireMfa)
+    ) {
+      throw new Error('Verifica 2FA (AAL2) richiesta per completare questa operazione.')
+    }
+  }
+
+  const effectiveRole = (
+    user.user_metadata?.role === 'collaborator' ? 'collaborator' : profile.role
+  ) as AppUserRole
+
   return {
     user,
     profile: {
       id: profile.id as string,
-      role: profile.role as AppUserRole,
+      role: effectiveRole,
       is_active: Boolean(profile.is_active),
       is_agent: Boolean(profile.is_agent),
     } satisfies AuthenticatedProfile,
@@ -70,4 +89,13 @@ export async function requireAdmin() {
     throw new Error('Permesso negato: azione riservata agli amministratori.')
   }
   return result
+}
+
+export async function isInternalMemberSession(): Promise<boolean> {
+  try {
+    await requireInternalMember()
+    return true
+  } catch {
+    return false
+  }
 }

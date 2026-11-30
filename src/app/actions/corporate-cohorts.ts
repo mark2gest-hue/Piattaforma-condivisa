@@ -1,7 +1,9 @@
 'use server'
 
-import { createAdminClient, createClient } from '@/lib/supabase/server'
-import { requireAdmin } from '@/lib/supabase/auth-guards'
+import crypto from 'crypto'
+import { createAdminClient } from '@/lib/supabase/server'
+import { requireAdmin, requireInternalMember, isInternalMemberSession } from '@/lib/supabase/auth-guards'
+import { resolveStudentIdentityByCode } from '@/lib/student-identity'
 import { revalidatePath } from 'next/cache'
 
 export interface CorporateCohort {
@@ -35,17 +37,6 @@ export interface CorporateCustomLesson {
   created_at?: string
 }
 
-async function requireAuthAdmin() {
-  const supabase = await createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
-  if (!user) {
-    throw new Error('Accesso non autorizzato: operazione riservata agli amministratori.')
-  }
-  return user
-}
-
 /**
  * Recupera tutte le aziende / cohort con conteggio iscritti e lezioni custom
  */
@@ -55,7 +46,7 @@ export async function getCorporateCohortsAction(): Promise<{
   error?: string
 }> {
   try {
-    await requireAuthAdmin()
+    await requireInternalMember()
     const supabaseAdmin = createAdminClient()
 
     const { data: cohorts, error } = await (supabaseAdmin
@@ -118,7 +109,7 @@ export async function createCorporateCohortAction(formData: {
   allowedStandardModules?: number[]
 }): Promise<{ success: boolean; data?: CorporateCohort; error?: string }> {
   try {
-    await requireAuthAdmin()
+    await requireInternalMember()
     const supabaseAdmin = createAdminClient()
 
     const cleanPrefix = formData.codePrefix.trim().toUpperCase().replace(/[^A-Z0-9]/g, '')
@@ -166,7 +157,7 @@ export async function generateCorporateStudentCodesAction(formData: {
   tier: 'ai-start' | 'ai-pro' | 'both'
 }): Promise<{ success: boolean; generatedCodes?: string[]; error?: string }> {
   try {
-    await requireAuthAdmin()
+    await requireInternalMember()
     const supabaseAdmin = createAdminClient()
 
     const qty = Math.min(Math.max(1, formData.quantity), 100)
@@ -174,7 +165,7 @@ export async function generateCorporateStudentCodesAction(formData: {
     const generatedCodes: string[] = []
 
     for (let i = 1; i <= qty; i++) {
-      const randomHex = Math.floor(1000 + Math.random() * 9000).toString(16).toUpperCase()
+      const randomHex = crypto.randomBytes(4).toString('hex').toUpperCase()
       const code = `AI-${formData.companyPrefix}-${randomHex}`
       generatedCodes.push(code)
 
@@ -218,7 +209,7 @@ export async function saveCorporateCustomLessonAction(formData: {
   orderIndex?: number
 }): Promise<{ success: boolean; data?: CorporateCustomLesson; error?: string }> {
   try {
-    await requireAuthAdmin()
+    await requireInternalMember()
     const supabaseAdmin = createAdminClient()
 
     const payload = {
@@ -289,13 +280,21 @@ export async function deleteCorporateCustomLessonAction(lessonId: string): Promi
 /**
  * Recupera le informazioni della Stanza Privata e le lezioni custom per il corsista loggato
  */
-export async function getCorporateDetailsForStudentAction(cohortId: string): Promise<{
+export async function getCorporateDetailsForStudentAction(cohortId: string, studentCode?: string): Promise<{
   success: boolean
   cohort?: CorporateCohort
   customLessons?: CorporateCustomLesson[]
   error?: string
 }> {
   try {
+    const isStaff = await isInternalMemberSession()
+    if (!isStaff) {
+      const studentIdentity = studentCode ? await resolveStudentIdentityByCode(studentCode) : null
+      if (!studentIdentity || studentIdentity.cohortId !== cohortId) {
+        return { success: false, error: 'Accesso non autorizzato a questa stanza aziendale.' }
+      }
+    }
+
     const supabaseAdmin = createAdminClient()
 
     // Recupera la cohort

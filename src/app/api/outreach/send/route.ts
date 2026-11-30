@@ -1,8 +1,15 @@
 import { NextResponse } from 'next/server'
 import { sendEmailWithFallback } from '@/lib/email-sender'
+import { requireInternalMember } from '@/lib/supabase/auth-guards'
 
 export async function POST(request: Request) {
   try {
+    try {
+      await requireInternalMember()
+    } catch {
+      return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 })
+    }
+
     const body = await request.json()
     const { to, subject, body: emailBody, isTest, companyName } = body
 

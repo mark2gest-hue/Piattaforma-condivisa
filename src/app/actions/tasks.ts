@@ -1,7 +1,7 @@
 'use server'
 
 import { createAdminClient } from '@/lib/supabase/server'
-import { requireAdmin, requireTeamMember } from '@/lib/supabase/auth-guards'
+import { requireAdmin, requireInternalMember } from '@/lib/supabase/auth-guards'
 import { TaskStatus, TaskPriority } from '@/types/database.types'
 import { sendTelegramMessage, escapeHtml } from '@/lib/telegram'
 import { getCurrentUserProfileName } from './notifications'
@@ -19,6 +19,7 @@ export interface CreateTaskInput {
 
 export async function getTasksAction() {
   try {
+    await requireInternalMember()
     const supabase = createAdminClient()
 
     // 1. Prendi i progetti
@@ -60,7 +61,7 @@ export async function createTaskAction(
   input: CreateTaskInput
 ): Promise<{ success: boolean; task?: any; error?: string }> {
   try {
-    await requireTeamMember()
+    await requireInternalMember()
     const supabase = createAdminClient()
     const cleanTitle = input.title.trim()
     if (!cleanTitle) {
@@ -113,7 +114,7 @@ export async function createTaskAction(
 
 export async function updateTaskStatusAction(taskId: string, status: TaskStatus, position?: number) {
   try {
-    await requireTeamMember()
+    await requireInternalMember()
     const supabase = createAdminClient()
 
     // Recupera lo stato attuale del task prima dell'aggiornamento
@@ -195,7 +196,7 @@ export async function updateTaskDetailsAction(
   }
 ): Promise<{ success: boolean; task?: any; error?: string }> {
   try {
-    await requireTeamMember()
+    await requireInternalMember()
     const supabase = createAdminClient()
     const updateData: any = {}
     if (payload.title) updateData.title = payload.title.trim()
@@ -247,7 +248,7 @@ export async function createProjectAction(
   description?: string
 ): Promise<{ success: boolean; project?: any; error?: string }> {
   try {
-    await requireTeamMember()
+    await requireInternalMember()
     const supabase = createAdminClient()
     const cleanTitle = title.trim()
     if (!cleanTitle) {
@@ -288,7 +289,7 @@ export async function updateProjectAction(
   payload: { title?: string; description?: string; status?: string; category?: string }
 ): Promise<{ success: boolean; project?: any; error?: string }> {
   try {
-    await requireTeamMember()
+    await requireInternalMember()
     const supabase = createAdminClient()
     const updateData: any = {}
     if (payload.title) updateData.title = payload.title.trim()

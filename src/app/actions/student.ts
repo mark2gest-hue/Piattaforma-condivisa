@@ -1,24 +1,14 @@
 'use server'
 
+import crypto from 'crypto'
 import { Resend } from 'resend'
-import { createAdminClient, createClient } from '@/lib/supabase/server'
-import { requireAdmin } from '@/lib/supabase/auth-guards'
-import { sendSharedEmail } from '@/app/(dashboard)/posta/actions'
+import { createAdminClient } from '@/lib/supabase/server'
+import { requireAdmin, requireInternalMember } from '@/lib/supabase/auth-guards'
+import { sendSystemSharedEmail } from '@/lib/shared-email-service'
 
 const resend = new Resend(process.env.RESEND_API_KEY)
 
 export type CourseAccessTier = 'ai-start' | 'ai-pro' | 'both'
-
-async function requireAuthUser() {
-  const supabase = await createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
-  if (!user) {
-    throw new Error('Accesso non autorizzato: operazione riservata esclusivamente agli amministratori.')
-  }
-  return user
-}
 
 export async function enrollStudentAction(formData: {
   studentName: string
@@ -28,14 +18,12 @@ export async function enrollStudentAction(formData: {
   source: 'landing' | 'dashboard'
 }) {
   try {
-    if (formData.source === 'dashboard') {
-      await requireAuthUser()
-    }
+    await requireInternalMember()
     const supabaseAdmin = createAdminClient()
     const tier: CourseAccessTier = formData.accessTier || 'ai-start'
 
     // Genera codice con prefisso semantico
-    const randomHex = Math.floor(1000 + Math.random() * 9000).toString(16).toUpperCase()
+    const randomHex = crypto.randomBytes(4).toString('hex').toUpperCase()
     const prefix = tier === 'ai-pro' ? 'AI-PRO' : tier === 'both' ? 'AI-ALL' : 'AI-START'
     const generatedCode = `${prefix}-${randomHex}`
 
@@ -93,7 +81,7 @@ export async function enrollStudentAction(formData: {
 
     const emailBody = `Gentile ${formData.studentName.trim()},\n\nti confermiamo l'avvenuta attivazione del tuo accesso a:\n👉 ${tierDesc}\n\nEcco il tuo CODICE DI ACCESSO UNIVOCO:\n🔑 CODICE: ${generatedCode}\n\nAccedi subito inserendo il codice nell'Area Studenti su aiutiamoci.cloud.\n\nCordiali saluti,\nTeam aiutiamoci.cloud`
 
-    await sendSharedEmail({
+    await sendSystemSharedEmail({
       to: formData.studentEmail.trim(),
       subject: emailSubject,
       body: emailBody,
@@ -112,7 +100,7 @@ export async function bulkEnrollStudentsAction(
   accessTier: CourseAccessTier = 'ai-start'
 ) {
   try {
-    await requireAuthUser()
+    await requireInternalMember()
     const supabaseAdmin = createAdminClient()
     const results: Array<{ name: string; email: string; code: string; tier: string }> = []
     const insertRows = []
@@ -126,7 +114,7 @@ export async function bulkEnrollStudentsAction(
 
     for (const student of students) {
       if (!student.email || !student.name) continue
-      const randomHex = Math.floor(1000 + Math.random() * 9000).toString(16).toUpperCase()
+      const randomHex = crypto.randomBytes(4).toString('hex').toUpperCase()
       const code = `${prefix}-${randomHex}`
 
       insertRows.push({
@@ -164,7 +152,7 @@ export async function bulkEnrollStudentsAction(
               ? 'Percorso Completo "AI Start" + "AI Pro"'
               : 'Corso Base "AI Start: Domina l’IA da Zero"'
 
-          await sendSharedEmail({
+          await sendSystemSharedEmail({
             to: res.email,
             subject: `Il tuo Codice di Accesso: ${res.code}`,
             body: `Gentile ${res.name},\n\nti confermiamo l'attivazione dell'accesso a: ${tierDesc}.\n\n👉 CODICE UNIVOCO: ${res.code}\n\nAccedi inserendolo nell'Area Studenti su aiutiamoci.cloud.\n\nCordiali saluti,\nTeam aiutiamoci.cloud`,
@@ -208,7 +196,7 @@ export async function joinWaitlistAction(email: string, name?: string) {
     })
 
     // 3. Invio email di conferma all'utente
-    await sendSharedEmail({
+    await sendSystemSharedEmail({
       to: cleanEmail,
       subject: `Iscrizione Confermata: Lista d'Attesa AI Pro (Automazioni & Agenti)`,
       body: `Gentile ${cleanName},\n\nti confermiamo che sei stato inserito con priorità nella lista d'attesa del Corso Avanzato "AI Pro: Automazioni & Agenti".\n\nNon appena apriremo i posti ufficiali, riceverai una notifica esclusiva con coupon promozionale riservato.\n\nCordiali saluti,\nTeam aiutiamoci.cloud`,
@@ -223,7 +211,7 @@ export async function joinWaitlistAction(email: string, name?: string) {
 
 export async function getWaitlistLeadsAction() {
   try {
-    await requireAuthUser()
+    await requireInternalMember()
     const supabaseAdmin = createAdminClient()
     const { data, error } = await supabaseAdmin
       .from('waitlist_leads')
@@ -242,7 +230,7 @@ export async function getWaitlistLeadsAction() {
 
 export async function convertWaitlistLeadAction(leadId: string, email: string, name?: string) {
   try {
-    await requireAuthUser()
+    await requireInternalMember()
     const supabaseAdmin = createAdminClient()
 
     // 1. Iscrivi lo studente a AI Pro
@@ -279,7 +267,10 @@ export async function verifyStudentCodeAction(inputCode: string, clientSessionTo
     const supabaseAdmin = createAdminClient()
     const cleanCode = inputCode.trim().toUpperCase()
 
-    if (cleanCode === 'SUPERADMIN' || cleanCode === 'DEMO2026') {
+    if (
+      process.env.NODE_ENV !== 'production' &&
+      (cleanCode === 'SUPERADMIN' || cleanCode === 'DEMO2026')
+    ) {
       return {
         success: true,
         valid: true,
@@ -335,7 +326,10 @@ export async function validateStudentActiveSessionAction(codeStr: string, sessio
     const supabaseAdmin = createAdminClient()
     const cleanCode = codeStr.trim().toUpperCase()
 
-    if (cleanCode === 'SUPERADMIN' || cleanCode === 'DEMO2026') {
+    if (
+      process.env.NODE_ENV !== 'production' &&
+      (cleanCode === 'SUPERADMIN' || cleanCode === 'DEMO2026')
+    ) {
       return { valid: true }
     }
 
@@ -478,7 +472,7 @@ export async function syncStudentProgressAction(params: {
 
 export async function getCourseRegistrationsAction() {
   try {
-    await requireAuthUser()
+    await requireInternalMember()
     const supabaseAdmin = createAdminClient()
     const { data, error } = await supabaseAdmin
       .from('course_registrations')
@@ -663,7 +657,7 @@ Per assistenza rispondi a questa email o scrivi a info@aiutiamoci.cloud
 
 export async function approveCourseRegistrationAction(registrationId: string, targetTier: CourseAccessTier = 'ai-start') {
   try {
-    await requireAuthUser()
+    await requireInternalMember()
     const supabaseAdmin = createAdminClient()
 
     // 1. Recupera i dati della registrazione
@@ -680,7 +674,7 @@ export async function approveCourseRegistrationAction(registrationId: string, ta
     // 2. Genera il codice studente univoco (o usa quello pre-esistente con prefisso coerente)
     let accessCode = reg.access_code
     if (!accessCode) {
-      const randomHex = Math.floor(100000 + Math.random() * 900000).toString(16).toUpperCase()
+      const randomHex = crypto.randomBytes(4).toString('hex').toUpperCase()
       const prefix = targetTier === 'ai-pro' ? 'AI-PRO' : targetTier === 'both' ? 'AI-ALL' : 'AI-START'
       accessCode = `${prefix}-${randomHex}`
     }
@@ -713,7 +707,7 @@ export async function approveCourseRegistrationAction(registrationId: string, ta
         ? `Richiesta Approvata: Il tuo Codice di Accesso ad AI Pro (Corso Avanzato)`
         : `Richiesta Approvata: Il tuo Codice di Accesso ad AI Start`
 
-      await sendSharedEmail({
+      await sendSystemSharedEmail({
         to: reg.email,
         subject,
         body: `Ciao ${reg.name},\n\nSiamo felici di comunicarti che la tua richiesta di registrazione è stata approvata per:\n👉 ${courseTitle}\n\nEcco il tuo codice univoco per accedere alle lezioni e all'assistente virtuale @AI:\n\n🔑 CODICE DI ACCESSO: ${accessCode}\n\nPer iniziare:\n1. Vai su https://aiutiamoci.cloud\n2. Clicca su "Accedi al Corso"\n3. Inserisci il tuo codice: ${accessCode}\n\n📹 STANZA VIDEOCONFERENZA & MASTERCLASS LIVE:\nhttps://meet.google.com/wsv-bqxm-bvr\n(Ci colleghiamo in diretta ogni giovedì alle 21:00 per approfondimenti pratici e sessioni Q&A)\n\nBuon apprendimento!\nTeam aiutiamoci.cloud\nsupporto: info@aiutiamoci.cloud`,
@@ -748,7 +742,7 @@ export async function approveCourseRegistrationAction(registrationId: string, ta
 
 export async function upgradeStudentTierAction(studentCodeId: string, newTier: CourseAccessTier) {
   try {
-    await requireAuthUser()
+    await requireInternalMember()
     const supabaseAdmin = createAdminClient()
 
     // 1. Recupera dati dello studente
@@ -782,7 +776,7 @@ export async function upgradeStudentTierAction(studentCodeId: string, newTier: C
 
     // 3. Spedisci email automatica di notifica upgrade
     try {
-      await sendSharedEmail({
+      await sendSystemSharedEmail({
         to: std.student_email,
         subject: `🚀 Upgrade Abilitato: Benvenuto in AI Pro!`,
         body: `Gentile ${std.student_name},\n\nti confermiamo che il tuo account è stato aggiornato con successo con l'accesso al percorso:\n👉 ${newTitle}\n\nPuoi accedere subito a tutti i contenuti e le lezioni avanzate utilizzando il tuo codice personale già attivo:\n🔑 CODICE: ${std.code}\n\nAccedi alla piattaforma: https://aiutiamoci.cloud\n\nBuono studio e benvenuto nel livello avanzato!\nTeam aiutiamoci.cloud`,
@@ -799,7 +793,7 @@ export async function upgradeStudentTierAction(studentCodeId: string, newTier: C
 
 export async function getStudentCodesAction() {
   try {
-    await requireAuthUser()
+    await requireInternalMember()
     const supabaseAdmin = createAdminClient()
     const { data: codes, error } = await supabaseAdmin
       .from('student_codes')
@@ -915,7 +909,7 @@ export async function setStudentProgressAdminAction(
   studentEmail?: string
 ) {
   try {
-    await requireAuthUser()
+    await requireInternalMember()
     const supabaseAdmin = createAdminClient()
     const cleanCode = (studentCode || '').trim().toUpperCase()
     const cleanEmail = (studentEmail || '').trim().toLowerCase()
@@ -1007,7 +1001,7 @@ export async function setStudentProgressAdminAction(
 
 export async function toggleStudentExamUnlockAction(studentCode: string, isUnlocked: boolean) {
   try {
-    const user = await requireAuthUser()
+    const { user } = await requireInternalMember()
     const supabaseAdmin = createAdminClient()
 
     const { data: existing } = await supabaseAdmin
@@ -1098,37 +1092,37 @@ export async function checkStudentRegistrationByEmailAction(email: string) {
     // 1. Controlla in course_registrations (case-insensitive con ilike)
     const { data: reg } = await supabaseAdmin
       .from('course_registrations')
-      .select('id, email, name, status, access_code')
+      .select('id')
       .ilike('email', cleanEmail)
       .limit(1)
       .maybeSingle()
 
     if (reg) {
-      return { success: true, exists: true, name: reg.name, status: reg.status }
+      return { success: true, exists: true }
     }
 
     // 2. Controlla in student_codes (case-insensitive con ilike)
     const { data: code } = await supabaseAdmin
       .from('student_codes')
-      .select('id, student_email, student_name, code')
+      .select('id')
       .ilike('student_email', cleanEmail)
       .limit(1)
       .maybeSingle()
 
     if (code) {
-      return { success: true, exists: true, name: code.student_name, isEnrolled: true, code: code.code }
+      return { success: true, exists: true }
     }
 
     // 3. Controlla in waitlist_leads (case-insensitive con ilike)
     const { data: lead } = await supabaseAdmin
       .from('waitlist_leads')
-      .select('id, email, name')
+      .select('id')
       .ilike('email', cleanEmail)
       .limit(1)
       .maybeSingle()
 
     if (lead) {
-      return { success: true, exists: true, name: lead.name }
+      return { success: true, exists: true }
     }
 
     return { success: true, exists: false }

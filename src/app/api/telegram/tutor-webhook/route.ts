@@ -1,3 +1,4 @@
+import crypto from 'crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { GoogleGenerativeAI } from '@google/generative-ai'
 import { sendTelegramMessage, escapeHtml } from '@/lib/telegram'
@@ -56,8 +57,27 @@ async function answerCallbackQuery(callbackQueryId: string, text?: string) {
   }
 }
 
+function safeEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8')
+  const bufB = Buffer.from(b, 'utf8')
+  return bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB)
+}
+
 export async function POST(req: NextRequest) {
   try {
+    const expectedSecret = (process.env.TELEGRAM_TUTOR_WEBHOOK_SECRET || '').trim()
+    if (!expectedSecret) {
+      return NextResponse.json(
+        { error: 'TELEGRAM_TUTOR_WEBHOOK_SECRET non configurato' },
+        { status: 500 }
+      )
+    }
+
+    const receivedSecret = req.headers.get('x-telegram-bot-api-secret-token') || ''
+    if (!safeEqual(receivedSecret, expectedSecret)) {
+      return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 })
+    }
+
     const update = await req.json()
 
     // 1. Gestione Callback Query (Pulsanti [Marco], [Lorenzo], [Stefano])

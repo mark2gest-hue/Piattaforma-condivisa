@@ -1,8 +1,15 @@
+import crypto from 'crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { Resend } from 'resend'
 import { createAdminClient } from '@/lib/supabase/server'
 
 export const dynamic = 'force-dynamic'
+
+function safeEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8')
+  const bufB = Buffer.from(b, 'utf8')
+  return bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB)
+}
 
 const resend = new Resend(process.env.RESEND_API_KEY)
 
@@ -20,15 +27,17 @@ export async function POST(req: NextRequest) {
 
 async function handleDailyBriefing(req: NextRequest) {
   try {
-    const authHeader = req.headers.get('authorization')
-    const cronSecret = process.env.CRON_SECRET
+    const cronSecret = (process.env.CRON_SECRET || '').trim()
+    if (!cronSecret) {
+      return NextResponse.json({ error: 'CRON_SECRET non configurato' }, { status: 500 })
+    }
 
-    if (cronSecret && authHeader !== `Bearer ${cronSecret}`) {
-      const url = new URL(req.url)
-      const tokenQuery = url.searchParams.get('token')
-      if (tokenQuery !== cronSecret) {
-        return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 })
-      }
+    const authHeader = req.headers.get('authorization') || ''
+    const url = new URL(req.url)
+    const tokenQuery = url.searchParams.get('token') || ''
+
+    if (!safeEqual(authHeader, `Bearer ${cronSecret}`) && !safeEqual(tokenQuery, cronSecret)) {
+      return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 })
     }
 
     const admin = createAdminClient()
@@ -76,6 +85,7 @@ async function handleDailyBriefing(req: NextRequest) {
       .select('email, full_name')
       .eq('is_active', true)
       .eq('is_agent', false)
+      .in('role', ['admin', 'dev', 'member'])
 
     const recipientEmails = (profiles || [])
       .map((p) => p.email?.trim())
@@ -213,7 +223,7 @@ async function handleDailyBriefing(req: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      recipients: recipientEmails,
+      recipientsCount: recipientEmails.length,
       eventsCount: events?.length || 0,
       todayTasksCount: todayTasks.length,
       priorityTasksCount: priorityTasks.length,

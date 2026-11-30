@@ -361,7 +361,7 @@ export function AcademyModals({
     try {
       const res = await checkStudentRegistrationByEmailAction(cleanEmail)
       if (res.exists) {
-        setDirectEmailVerifiedName(res.name || null)
+        setDirectEmailVerifiedName('Email registrata')
         window.location.href = ATOMA_PAYMENT_URL
       } else {
         setDirectEmailNotRegistered(true)
@@ -500,7 +500,7 @@ export function AcademyModals({
                   setStudentCode(e.target.value)
                   if (codeError) setCodeError('')
                 }}
-                placeholder="Es. AI-START-8F92 oppure DEMO2026"
+                placeholder="Es. AI-START-8F92"
                 className="rounded-md text-center font-mono uppercase tracking-widest font-bold text-sm h-11 bg-[#0f172a]/80 border-white/12 focus:border-[#6366f1] text-[#f8fafc]"
                 style={{ fontFamily: 'var(--font-mono), monospace' }}
               />

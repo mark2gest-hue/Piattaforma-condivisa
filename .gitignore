@@ -83,5 +83,6 @@ scripts/render_masterclass_ref.sh
 .chat-channels.json
 .chat-collaborators.json
 .support-tickets.json
+.meet-recordings.json
 
 

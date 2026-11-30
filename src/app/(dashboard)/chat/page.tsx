@@ -418,7 +418,7 @@ export default function ChatPage() {
   const [showInviteCollabSection, setShowInviteCollabSection] = useState(false)
   const [collabFullName, setCollabFullName] = useState('')
   const [collabEmail, setCollabEmail] = useState('')
-  const [collabPassword, setCollabPassword] = useState('Collab!2026!')
+  const [collabPassword, setCollabPassword] = useState('')
   const [isInvitingCollab, setIsInvitingCollab] = useState(false)
   const [inviteCollabResult, setInviteCollabResult] = useState<{ message: string; user: any } | null>(null)
   const [collabCopied, setCollabCopied] = useState(false)
@@ -429,7 +429,7 @@ export default function ChatPage() {
   const [isSavingMembers, setIsSavingMembers] = useState(false)
   const [manageCollabFullName, setManageCollabFullName] = useState('')
   const [manageCollabEmail, setManageCollabEmail] = useState('')
-  const [manageCollabPassword, setManageCollabPassword] = useState('Collab!2026!')
+  const [manageCollabPassword, setManageCollabPassword] = useState('')
   const [isManageInviting, setIsManageInviting] = useState(false)
   const [manageCollabResult, setManageCollabResult] = useState<{ message: string; user: any } | null>(null)
   const [manageCollabCopied, setManageCollabCopied] = useState(false)
@@ -1631,7 +1631,7 @@ export default function ChatPage() {
       const res = await inviteCollaboratorAction({
         email: collabEmail,
         fullName: collabFullName,
-        tempPassword: collabPassword,
+        tempPassword: collabPassword.trim() || undefined,
       })
       if (res.success && res.user) {
         setInviteCollabResult({
@@ -1700,7 +1700,7 @@ export default function ChatPage() {
       const res = await inviteCollaboratorAction({
         email: manageCollabEmail,
         fullName: manageCollabFullName,
-        tempPassword: manageCollabPassword,
+        tempPassword: manageCollabPassword.trim() || undefined,
         channelName: activeChannel,
       })
       if (res.success && res.user) {
@@ -3386,7 +3386,7 @@ export default function ChatPage() {
                         type="text"
                         value={collabPassword}
                         onChange={(e) => setCollabPassword(e.target.value)}
-                        placeholder="Collab!2026!"
+                        placeholder="Lascia vuoto per generare in automatico"
                         className="w-full bg-white dark:bg-[#141417] rounded-md border border-[#e5e3dc] dark:border-white/[0.1] px-2.5 py-1.5 text-xs font-mono text-[#111113] dark:text-[#f4f4f5] focus:outline-none"
                       />
                       <span className="text-[10px] text-zinc-400 mt-0.5 block">
@@ -3594,7 +3594,7 @@ export default function ChatPage() {
                     type="text"
                     value={manageCollabPassword}
                     onChange={(e) => setManageCollabPassword(e.target.value)}
-                    placeholder="Password temporanea"
+                    placeholder="Password temporanea (vuota = automatica)"
                     className="flex-1 bg-white dark:bg-[#141417] rounded-md border border-[#e5e3dc] dark:border-white/[0.1] px-2.5 py-1.5 text-xs font-mono text-[#111113] dark:text-[#f4f4f5] focus:outline-none"
                   />
                   <Button

@@ -373,7 +373,7 @@ export default function GatewayPage() {
                     setStudentCode(e.target.value)
                     if (codeError) setCodeError('')
                   }}
-                  placeholder="Es. AI-START-8F92 oppure DEMO2026"
+                  placeholder="Es. AI-START-8F92"
                   className="rounded-md text-center font-mono uppercase tracking-widest font-bold text-sm h-11 bg-[#090d16] border-white/15 text-[#f8fafc]"
                   style={{ fontFamily: 'var(--font-mono), monospace' }}
                 />

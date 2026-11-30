@@ -2,7 +2,8 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
-import { requireInternalMember } from '@/lib/supabase/auth-guards'
+import { requireInternalMember, isInternalMemberSession } from '@/lib/supabase/auth-guards'
+import { resolveStudentIdentityByCode } from '@/lib/student-identity'
 
 export interface MeetRecordingItem {
   id: string
@@ -41,8 +42,19 @@ function writeStore(store: MeetRecordingsStore): void {
   fs.writeFileSync(STORE_PATH, JSON.stringify(store, null, 2), 'utf8')
 }
 
-export async function getMeetRecordingsAction() {
+export async function getMeetRecordingsAction(studentCode?: string) {
   try {
+    const isStaff = await isInternalMemberSession()
+    const studentIdentity = !isStaff && studentCode ? await resolveStudentIdentityByCode(studentCode) : null
+    if (!isStaff && !studentIdentity) {
+      return {
+        success: false,
+        error: 'Accesso non autorizzato',
+        items: [] as MeetRecordingItem[],
+        deletedIds: [] as string[],
+      }
+    }
+
     const store = readStore()
     return {
       success: true,

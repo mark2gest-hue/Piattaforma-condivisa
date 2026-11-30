@@ -22,10 +22,13 @@ export async function POST(request: NextRequest) {
       request.headers.get('x-hub-signature-256') ||
       ''
 
-    const secret =
-      process.env.CHAT_WEBHOOK_SECRET ||
-      process.env.VAPID_PRIVATE_KEY_PEM ||
-      'aiutiamoci-webhook-secret-2026'
+    const secret = (process.env.CHAT_WEBHOOK_SECRET || '').trim()
+    if (!secret) {
+      return NextResponse.json(
+        { error: 'CHAT_WEBHOOK_SECRET non configurato' },
+        { status: 500 }
+      )
+    }
 
     const expectedHex = crypto
       .createHmac('sha256', secret)

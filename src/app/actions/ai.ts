@@ -1,51 +1,23 @@
 'use server'
 
-const GEMINI_MODELS = ['gemini-1.5-flash', 'gemini-2.0-flash', 'gemini-2.5-flash']
-
-// Helper per invocare Gemini con fallback sicuro e supporto multi-modello
-export async function callGemini(systemInstruction: string, userPrompt: string): Promise<string | null> {
-  const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || ''
-  if (!apiKey) return null
-
-  for (const model of GEMINI_MODELS) {
-    try {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          contents: [
-            {
-              role: 'user',
-              parts: [{ text: `${systemInstruction}\n\nRichiesta:\n${userPrompt}` }],
-            },
-          ],
-        }),
-      })
-
-      if (res.ok) {
-        const data = await res.json()
-        const text = data.candidates?.[0]?.content?.parts?.[0]?.text
-        if (text && text.trim()) return text.trim()
-      }
-    } catch (err) {
-      console.warn(`Errore chiamata Gemini modello ${model}:`, err)
-    }
-  }
-
-  return null
-}
-
+import { callGemini } from '@/lib/gemini'
 import { LESSON_SUMMARIES } from '@/lib/course-data'
+import { requireInternalMember, isInternalMemberSession } from '@/lib/supabase/auth-guards'
+import { resolveStudentIdentityByCode } from '@/lib/student-identity'
 
 // 1. Assistente Studenti AI per il Corso AI Start
 export async function askStudentAiAction(
   messages: Array<{ sender: string; text: string; isAi: boolean }>,
-  currentLessonId?: number
+  currentLessonId?: number,
+  studentCode?: string
 ) {
   try {
+    const isStaff = await isInternalMemberSession()
+    const studentIdentity = !isStaff && studentCode ? await resolveStudentIdentityByCode(studentCode) : null
+    if (!isStaff && !studentIdentity) {
+      return { success: false, error: 'Accesso non autorizzato' }
+    }
+
     const lastUserMessage = messages.filter((m) => !m.isAi).slice(-1)[0]?.text || ''
     if (!lastUserMessage.trim()) {
       return { success: false, error: 'Messaggio vuoto.' }
@@ -152,6 +124,7 @@ export async function generateEmailDraftAction(formData: {
   recipient?: string
 }) {
   try {
+    await requireInternalMember()
     const toneMap = {
       professional: 'professionale, formale e autorevole',
       commercial: 'commerciale, persuasivo e orientato al valore d\'offerta',
@@ -204,6 +177,7 @@ DEVI RESTITUIRE ESCLUSIVAMENTE UN JSON VALIDO con la seguente struttura:
 // 3. Agente Decomposizione Obiettivi in Task Kanban
 export async function generateKanbanTasksAction(formData: { goalPrompt: string }) {
   try {
+    await requireInternalMember()
     const systemInstruction = `Sei un Senior Project Manager e Scrum Master esperto.
 Il tuo compito è analizzare un obiettivo aziendale, strategico o tecnico e scomporlo in 3-5 task Kanban operativi, precisi ed eseguibili.
 
@@ -259,6 +233,7 @@ DEVI RESTITUIRE ESCLUSIVAMENTE UN ARRAY JSON VALIDO con questa struttura:
 // 4. Agente Assistente FAQ & Policy
 export async function askFaqAiAction(userQuery: string) {
   try {
+    await requireInternalMember()
     const systemInstruction = `Sei l'assistente dedicato alle policy aziendali, condizioni d'uso e FAQ di aiutiamoci.cloud.
 Rispondi in modo professionale, cortese, chiaro e puntuale in italiano.`
 
@@ -284,8 +259,14 @@ export interface QuizQuestion {
   explanation: string
 }
 
-export async function generateLessonQuizAction(lessonId: number, lessonTitle: string): Promise<{ success: boolean; quiz?: QuizQuestion[]; error?: string }> {
+export async function generateLessonQuizAction(lessonId: number, lessonTitle: string, studentCode?: string): Promise<{ success: boolean; quiz?: QuizQuestion[]; error?: string }> {
   try {
+    const isStaff = await isInternalMemberSession()
+    const studentIdentity = !isStaff && studentCode ? await resolveStudentIdentityByCode(studentCode) : null
+    if (!isStaff && !studentIdentity) {
+      return { success: false, error: 'Accesso non autorizzato' }
+    }
+
     const lessonInfo = LESSON_SUMMARIES[lessonId] || LESSON_SUMMARIES[1]
     const systemInstruction = `Sei un docente esperto di Intelligenza Artificiale. Crea 2 domande a risposta multipla (4 opzioni ciascuna, di cui 1 esatta) per testare l'apprendimento dello studente sul modulo "${lessonTitle}".
 Argomenti trattati: ${lessonInfo.summary}.
@@ -352,6 +333,7 @@ DEVI RESTITUIRE ESCLUSIVAMENTE UN ARRAY JSON VALIDO con la seguente struttura:
 // 6. Agente Sintesi Documenti & Meeting
 export async function generateSummaryAction(formData: { text: string }) {
   try {
+    await requireInternalMember()
     const systemInstruction = `Sei un executive assistant esperto nella sintesi di riunioni, note operative e documenti complessi.
 Estrai i punti salienti del testo fornito in modo pulito e strutturato.
 

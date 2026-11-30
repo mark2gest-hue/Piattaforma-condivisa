@@ -1,14 +1,30 @@
 import { NextResponse } from 'next/server';
-import { exec } from 'child_process';
+import { execFile } from 'child_process';
 import { promisify } from 'util';
 import fs from 'fs';
 import path from 'path';
 import { chromium } from 'playwright';
+import { requireInternalMember } from '@/lib/supabase/auth-guards';
 
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
+
+function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
 export async function POST(req: Request) {
   try {
+    try {
+      await requireInternalMember();
+    } catch {
+      return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
+    }
+
     const {
       title,
       hook,
@@ -54,13 +70,13 @@ export async function POST(req: Request) {
 
     // Tentativo 1: macOS say
     try {
-      await execAsync(`say -v Federica -r 170 -o "${audioPath}" "${cleanScript}"`);
-      await execAsync(`ffmpeg -y -i "${audioPath}" -ar 44100 -ac 2 "${wavPath}"`);
+      await execFileAsync('say', ['-v', 'Federica', '-r', '170', '-o', audioPath, cleanScript]);
+      await execFileAsync('ffmpeg', ['-y', '-i', audioPath, '-ar', '44100', '-ac', '2', wavPath]);
       audioGenerated = true;
     } catch (_) {
       try {
-        await execAsync(`say -r 170 -o "${audioPath}" "${cleanScript}"`);
-        await execAsync(`ffmpeg -y -i "${audioPath}" -ar 44100 -ac 2 "${wavPath}"`);
+        await execFileAsync('say', ['-r', '170', '-o', audioPath, cleanScript]);
+        await execFileAsync('ffmpeg', ['-y', '-i', audioPath, '-ar', '44100', '-ac', '2', wavPath]);
         audioGenerated = true;
       } catch (_) {}
     }
@@ -68,11 +84,11 @@ export async function POST(req: Request) {
     // Tentativo 2: Linux edge-tts / espeak
     if (!audioGenerated) {
       try {
-        await execAsync(`edge-tts --voice it-IT-DiegoNeural --text "${cleanScript}" --write-media "${wavPath}"`);
+        await execFileAsync('edge-tts', ['--voice', 'it-IT-DiegoNeural', '--text', cleanScript, '--write-media', wavPath]);
         audioGenerated = true;
       } catch (_) {
         try {
-          await execAsync(`espeak -v it -s 150 -w "${wavPath}" "${cleanScript}"`);
+          await execFileAsync('espeak', ['-v', 'it', '-s', '150', '-w', wavPath, cleanScript]);
           audioGenerated = true;
         } catch (_) {}
       }
@@ -80,12 +96,16 @@ export async function POST(req: Request) {
 
     // Tentativo 3: Fallback silenzioso sincronizzato 15s
     if (!audioGenerated) {
-      await execAsync(`ffmpeg -y -f lavfi -i anullsrc=r=44100:cl=stereo -t 15 "${wavPath}"`);
+      await execFileAsync('ffmpeg', ['-y', '-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=stereo', '-t', '15', wavPath]);
     }
 
     // 2. Durata audio
-    const durationCmd = `ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "${wavPath}"`;
-    const { stdout: durationStdout } = await execAsync(durationCmd);
+    const { stdout: durationStdout } = await execFileAsync('ffprobe', [
+      '-v', 'error',
+      '-show_entries', 'format=duration',
+      '-of', 'default=noprint_wrappers=1:nokey=1',
+      wavPath,
+    ]);
     const audioDuration = parseFloat(durationStdout.trim()) || 15;
 
     // 3. Rendering Grafico Pulito & Minimale 1080x1920 con Playwright
@@ -203,34 +223,46 @@ export async function POST(req: Request) {
       </style>
     </head>
     <body>
-      <div class="top-badge">${cleanBadge}</div>
+      <div class="top-badge">${escapeHtml(cleanBadge)}</div>
 
       <div class="main-card">
-        <div class="title">${cleanTitle}</div>
-        <div class="hook-box">💡 ${cleanHook}</div>
+        <div class="title">${escapeHtml(cleanTitle)}</div>
+        <div class="hook-box">💡 ${escapeHtml(cleanHook)}</div>
 
         <div class="bullets-list">
-          <div class="bullet-row">${cleanB1}</div>
-          <div class="bullet-row">${cleanB2}</div>
-          <div class="bullet-row">${cleanB3}</div>
+          <div class="bullet-row">${escapeHtml(cleanB1)}</div>
+          <div class="bullet-row">${escapeHtml(cleanB2)}</div>
+          <div class="bullet-row">${escapeHtml(cleanB3)}</div>
         </div>
       </div>
 
       <div class="cta-box">
-        <div class="cta-title">${cleanCta}</div>
+        <div class="cta-title">${escapeHtml(cleanCta)}</div>
         <div class="cta-sub">Per ricevere la guida pratica e il coupon 50%</div>
       </div>
     </body>
     </html>
     `;
 
+    await page.route('**/*', (route) => route.abort());
     await page.setContent(htmlContent);
     await page.screenshot({ path: framePngPath });
     await browser.close();
 
     // 4. Montaggio Video MP4 ad Alta Definizione
-    const ffmpegCommand = `ffmpeg -y -loop 1 -i "${framePngPath}" -i "${wavPath}" -c:v libx264 -tune stillimage -c:a aac -b:a 192k -pix_fmt yuv420p -shortest "${outputPath}"`;
-    await execAsync(ffmpegCommand);
+    await execFileAsync('ffmpeg', [
+      '-y',
+      '-loop', '1',
+      '-i', framePngPath,
+      '-i', wavPath,
+      '-c:v', 'libx264',
+      '-tune', 'stillimage',
+      '-c:a', 'aac',
+      '-b:a', '192k',
+      '-pix_fmt', 'yuv420p',
+      '-shortest',
+      outputPath,
+    ]);
 
     // Pulizia file intermedi
     try {

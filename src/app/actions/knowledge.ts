@@ -4,7 +4,7 @@ import fs from 'fs'
 import path from 'path'
 import os from 'os'
 import { createAdminClient } from '@/lib/supabase/server'
-import { requireAdmin } from '@/lib/supabase/auth-guards'
+import { requireAdmin, requireInternalMember } from '@/lib/supabase/auth-guards'
 import { KnowledgeItem, DEFAULT_KNOWLEDGE_ITEMS } from '@/lib/knowledge-data'
 
 export type { KnowledgeItem }
@@ -12,12 +12,21 @@ export type { KnowledgeItem }
 // 1. Leggi tutti i Knowledge Items
 export async function getKnowledgeItemsAction(category?: string, search?: string) {
   try {
+    await requireInternalMember()
+    if (category === 'system_imap_config') {
+      return { success: true, items: [] }
+    }
+
     let items = [...DEFAULT_KNOWLEDGE_ITEMS]
 
     // Prova a recuperare da Supabase DB se disponibile
     try {
       const supabase = createAdminClient()
-      let query = supabase.from('knowledge_items').select('*').order('created_at', { ascending: false })
+      let query = supabase
+        .from('knowledge_items')
+        .select('*')
+        .neq('category', 'system_imap_config')
+        .order('created_at', { ascending: false })
 
       if (category && category !== 'all') {
         query = query.eq('category', category)
@@ -48,11 +57,7 @@ export async function getKnowledgeItemsAction(category?: string, search?: string
 
     return { success: true, items }
   } catch {
-    let fallback = [...DEFAULT_KNOWLEDGE_ITEMS]
-    if (category && category !== 'all') {
-      fallback = fallback.filter((i) => i.category === category)
-    }
-    return { success: true, items: fallback }
+    return { success: false, items: [] }
   }
 }
 
@@ -99,8 +104,16 @@ export async function createKnowledgeItemAction(payload: {
   description?: string
   tags?: string[]
   lesson_id?: number | null
-}) {
-  return await autoIndexToSecondBrain(payload)
+}): Promise<{ success: boolean; item?: any; error?: string }> {
+  try {
+    await requireInternalMember()
+    if ((payload.category as string) === 'system_imap_config') {
+      return { success: false, error: 'Categoria riservata non consentita' }
+    }
+    return await autoIndexToSecondBrain(payload)
+  } catch (error: any) {
+    return { success: false, error: error.message }
+  }
 }
 
 // 3. Elimina un Knowledge Item
@@ -119,6 +132,7 @@ export async function deleteKnowledgeItemAction(id: string) {
 // 4. Esporta l'intero Vault per Obsidian (Struttura File Markdown Interconnessi)
 export async function generateObsidianVaultBundleAction() {
   try {
+    await requireInternalMember()
     const itemsRes = await getKnowledgeItemsAction('all')
     const items = itemsRes.items || DEFAULT_KNOWLEDGE_ITEMS
 
@@ -195,6 +209,10 @@ ${item.content}
 // 5. Sincronizza direttamente il Vault Locale Obsidian sul filesystem Mac (e iCloud)
 export async function syncLocalObsidianVaultAction() {
   try {
+    await requireInternalMember()
+    if (process.env.NODE_ENV === 'production') {
+      return { success: false, error: 'Sync locale Obsidian disponibile solo in ambiente di sviluppo' }
+    }
     const bundleRes = await generateObsidianVaultBundleAction()
     if (!bundleRes.success || !bundleRes.files) {
       return { success: false, error: bundleRes.error || "Impossibile generare il bundle del Vault" }
