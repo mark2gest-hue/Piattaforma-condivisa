@@ -115,27 +115,34 @@ export async function updateSession(request: NextRequest) {
   }
 
   // Isolamento Zero-Leak per Collaboratori Esterni (Guest / Collaborator):
-  // Hanno accesso esclusivamente a /chat, /lavori, /calendario, /videocall, /files.
-  // Tentativi di accesso a rotte riservate del team vengono reindirizzati a /chat.
-  const isInternalOnlyRoute =
-    pathname.startsWith('/clienti') ||
-    pathname.startsWith('/posta') ||
-    pathname.startsWith('/cervello') ||
-    pathname.startsWith('/growth-studio') ||
-    pathname.startsWith('/workshop-agenti') ||
-    pathname.startsWith('/corsi') ||
-    pathname.startsWith('/zona-compiti') ||
-    pathname.startsWith('/convert') ||
-    pathname.startsWith('/assistenza')
+  // Accesso consentito esclusivamente a /chat (oltre alle rotte auth/pubbliche/API).
+  // Ogni altro percorso interno viene reindirizzato a /chat.
+  if (user) {
+    const isMetaCollaborator = user.user_metadata?.role === 'collaborator'
+    const profile = isMetaCollaborator ? null : await getProfileInfo()
+    const isCollaborator = isMetaCollaborator || profile?.role === 'collaborator'
 
-  if (user && isInternalOnlyRoute) {
-    const profile = await getProfileInfo()
-    const userRole = profile?.role || user.user_metadata?.role
+    if (isCollaborator) {
+      const isAllowedForCollaborator =
+        pathname.startsWith('/chat') ||
+        pathname.startsWith('/mfa') ||
+        pathname.startsWith('/login') ||
+        isApiRoute ||
+        isPwaAsset ||
+        isRootRoute ||
+        isAcademyRoute ||
+        isDispenseRoute ||
+        isCorsoBaseRoute ||
+        isServiziAiRoute ||
+        isGraziaRoute ||
+        isN8nScreencastRoute ||
+        isPrenotaRoute
 
-    if (userRole === 'collaborator') {
-      const url = request.nextUrl.clone()
-      url.pathname = '/chat'
-      return NextResponse.redirect(url)
+      if (!isAllowedForCollaborator) {
+        const url = request.nextUrl.clone()
+        url.pathname = '/chat'
+        return NextResponse.redirect(url)
+      }
     }
   }
 

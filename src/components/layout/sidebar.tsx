@@ -206,7 +206,7 @@ export function Sidebar({
     .map((group) => {
       if (currentUserRole !== 'collaborator') return group
       const filteredItems = group.items.filter((item) =>
-        ['/lavori', '/calendario', '/chat', '/videocall', '/files'].some((allowed) =>
+        ['/chat'].some((allowed) =>
           item.href === allowed || item.href.startsWith(allowed + '/')
         )
       )

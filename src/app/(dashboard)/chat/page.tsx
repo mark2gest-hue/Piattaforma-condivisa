@@ -132,6 +132,7 @@ const AVAILABLE_SLASH_COMMANDS: SlashCommandItem[] = [
     description: 'Crea una nuova attività nel Kanban (/lavori)',
     example: '/task Titolo attività | Descrizione opzionale',
     icon: Terminal,
+    requiresTeam: true,
   },
   {
     command: '/lead',

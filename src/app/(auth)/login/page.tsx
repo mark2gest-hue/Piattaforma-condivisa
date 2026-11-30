@@ -24,6 +24,7 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false)
   const [isClosing, setIsClosing] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [showRecoveryNotice, setShowRecoveryNotice] = useState(false)
   const [mounted, setMounted] = useState(false)
 
   const bgParallaxRef = useRef<HTMLDivElement | null>(null)
@@ -65,7 +66,7 @@ export default function LoginPage() {
     setLoading(true)
     setErrorMessage(null)
 
-    const { error } = await supabase.auth.signInWithPassword({
+    const { data, error } = await supabase.auth.signInWithPassword({
       email,
       password,
     })
@@ -83,10 +84,30 @@ export default function LoginPage() {
       aalData?.currentLevel !== 'aal2' &&
       (aalData?.nextLevel === 'aal2' || requireTeamMfa)
 
+    let postLoginDestination = '/lavori'
+    if (!shouldRedirectToMfa) {
+      let effectiveRole = data.user?.user_metadata?.role
+      if (effectiveRole !== 'collaborator' && data.user?.id) {
+        try {
+          const { data: profile } = await (supabase as any)
+            .from('profiles')
+            .select('role')
+            .eq('id', data.user.id)
+            .maybeSingle()
+          if (profile?.role) {
+            effectiveRole = profile.role
+          }
+        } catch {
+          // fallback ai metadata già letti
+        }
+      }
+      postLoginDestination = effectiveRole === 'collaborator' ? '/chat' : '/lavori'
+    }
+
     // Login riuscito -> avvia l'animazione di chiusura fluida (fold/shrink) prima del redirect
     setIsClosing(true)
     setTimeout(() => {
-      window.location.href = shouldRedirectToMfa ? '/mfa' : '/lavori'
+      window.location.href = shouldRedirectToMfa ? '/mfa' : postLoginDestination
     }, 600)
   }
 
@@ -211,7 +232,7 @@ export default function LoginPage() {
                   className="text-[10px] uppercase tracking-[0.16em] text-[#f8fafc]/75"
                   style={{ fontFamily: 'var(--font-mono), monospace' }}
                 >
-                  WORKSPACE &amp; ACADEMY
+                  WORKSPACE · TEAM &amp; COLLABORATORI
                 </div>
               </div>
 
@@ -377,13 +398,31 @@ export default function LoginPage() {
                       <span>Ricordami</span>
                     </label>
 
-                    <Link
-                      href="/corso-base"
-                      className="text-xs text-[#94a3b8] hover:text-[#f8fafc] transition-colors underline-offset-4 hover:underline"
+                    <button
+                      type="button"
+                      onClick={() => setShowRecoveryNotice((prev) => !prev)}
+                      className="text-xs text-[#94a3b8] hover:text-[#f8fafc] transition-colors underline-offset-4 hover:underline cursor-pointer"
                     >
                       Password dimenticata?
-                    </Link>
+                    </button>
                   </div>
+
+                  {showRecoveryNotice && (
+                    <div className="p-3.5 rounded-md bg-[#0f172a]/75 border border-white/12 text-xs text-[#94a3b8] leading-relaxed">
+                      <span className="font-semibold text-[#f8fafc]">
+                        Password dimenticata?
+                      </span>{' '}
+                      Per il ripristino dell&apos;account Workspace contatta
+                      l&apos;amministratore a{' '}
+                      <a
+                        href="mailto:info@aiutiamoci.cloud"
+                        className="text-[#f8fafc] underline underline-offset-4 hover:text-[#6366f1]"
+                      >
+                        info@aiutiamoci.cloud
+                      </a>
+                      .
+                    </div>
+                  )}
 
                   {/* CTA Primaria Paper White */}
                   <button
@@ -413,14 +452,25 @@ export default function LoginPage() {
                 </form>
 
                 {/* Footer sobrio */}
-                <div className="mt-7 pt-5 border-t border-white/10 text-xs text-[#94a3b8]">
-                  Hai problemi con il tuo account?{' '}
-                  <Link
-                    href="/servizi-ai"
-                    className="font-semibold text-[#f8fafc] hover:text-[#6366f1] transition-colors underline underline-offset-4"
-                  >
-                    Assistenza AIutiamoci
-                  </Link>
+                <div className="mt-7 pt-5 border-t border-white/10 text-xs text-[#94a3b8] space-y-1.5">
+                  <div>
+                    Sei uno studente?{' '}
+                    <Link
+                      href="/corsi?tab=login"
+                      className="font-semibold text-[#f8fafc] hover:text-[#6366f1] transition-colors underline underline-offset-4"
+                    >
+                      Accedi con il tuo codice
+                    </Link>
+                  </div>
+                  <div>
+                    Supporto Workspace:{' '}
+                    <a
+                      href="mailto:info@aiutiamoci.cloud"
+                      className="font-semibold text-[#f8fafc] hover:text-[#6366f1] transition-colors underline underline-offset-4"
+                    >
+                      info@aiutiamoci.cloud
+                    </a>
+                  </div>
                 </div>
               </div>
             </div>

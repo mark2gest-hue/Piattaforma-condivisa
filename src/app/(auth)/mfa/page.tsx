@@ -10,10 +10,19 @@ import {
   LogOut,
   Loader2,
   Smartphone,
+  RefreshCw,
+  ShieldAlert,
+  Users,
+  ChevronDown,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
+import {
+  listWorkspaceMfaStatusAction,
+  resetUserMfaAction,
+  WorkspaceUserMfaStatus,
+} from '@/app/actions/mfa-admin'
 
-type MfaViewState = 'loading' | 'verified_aal2' | 'verify_existing' | 'enroll_new'
+type MfaViewState = 'loading' | 'verified_aal2' | 'verify_existing' | 'enroll_new' | 'error'
 
 export default function MfaPage() {
   const [viewState, setViewState] = useState<MfaViewState>('loading')
@@ -23,10 +32,17 @@ export default function MfaPage() {
   const [otpCode, setOtpCode] = useState<string>('')
   const [otpFocused, setOtpFocused] = useState(false)
   const [destination, setDestination] = useState<string>('/lavori')
+  const [isAdmin, setIsAdmin] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const [reconfiguring, setReconfiguring] = useState(false)
   const [copiedSecret, setCopiedSecret] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
+  const [adminPanelOpen, setAdminPanelOpen] = useState(false)
+  const [adminUsers, setAdminUsers] = useState<WorkspaceUserMfaStatus[]>([])
+  const [adminLoading, setAdminLoading] = useState(false)
+  const [resettingUserId, setResettingUserId] = useState<string | null>(null)
+  const [adminActionMessage, setAdminActionMessage] = useState<string | null>(null)
   const [mounted, setMounted] = useState(false)
 
   const bgParallaxRef = useRef<HTMLDivElement | null>(null)
@@ -36,7 +52,21 @@ export default function MfaPage() {
 
   const formatQrSrc = (rawQr: string): string => {
     if (!rawQr) return ''
-    if (rawQr.startsWith('data:')) return rawQr
+    if (rawQr.startsWith('data:image/svg+xml') && !rawQr.includes(';base64,')) {
+      const commaIndex = rawQr.indexOf(',')
+      if (commaIndex !== -1) {
+        const payload = rawQr.slice(commaIndex + 1)
+        let decodedOrRaw = payload
+        try {
+          decodedOrRaw = decodeURIComponent(payload)
+        } catch {
+          decodedOrRaw = payload
+        }
+        if (decodedOrRaw.includes('<svg')) {
+          return `data:image/svg+xml;utf8,${encodeURIComponent(decodedOrRaw)}`
+        }
+      }
+    }
     if (rawQr.trim().startsWith('<svg')) {
       return `data:image/svg+xml;utf8,${encodeURIComponent(rawQr)}`
     }
@@ -57,19 +87,25 @@ export default function MfaPage() {
       return
     }
 
-    // Determina la destinazione in base al ruolo su profiles
+    // Determina la destinazione e i permessi admin dando priorità a user_metadata.role === 'collaborator'
+    let profileRole: string | null = null
     try {
       const { data: profile } = await (supabase as any)
         .from('profiles')
         .select('role')
         .eq('id', user.id)
         .single()
-      const role = profile?.role || user.user_metadata?.role
-      setDestination(role === 'collaborator' ? '/chat' : '/lavori')
+      profileRole = profile?.role ?? null
     } catch {
-      const fallbackRole = user.user_metadata?.role
-      setDestination(fallbackRole === 'collaborator' ? '/chat' : '/lavori')
+      profileRole = null
     }
+
+    const effectiveRole =
+      user.user_metadata?.role === 'collaborator'
+        ? 'collaborator'
+        : profileRole || user.user_metadata?.role || 'member'
+    setDestination(effectiveRole === 'collaborator' ? '/chat' : '/lavori')
+    setIsAdmin(effectiveRole === 'admin' || effectiveRole === 'dev')
 
     const [{ data: aalData, error: aalError }, { data: factorsData, error: factorsError }] =
       await Promise.all([
@@ -81,14 +117,17 @@ export default function MfaPage() {
       setErrorMessage(
         aalError?.message || factorsError?.message || 'Impossibile verificare lo stato 2FA.'
       )
-      setViewState('verify_existing')
+      setViewState('error')
       return
     }
 
-    const allTotpFactors =
-      factorsData?.totp && factorsData.totp.length > 0
-        ? factorsData.totp
-        : (factorsData?.all || []).filter((f) => f.factor_type === 'totp')
+    const factorMap = new Map<string, any>()
+    for (const f of [...(factorsData?.all || []), ...(factorsData?.totp || [])]) {
+      if (f && f.factor_type === 'totp' && f.id) {
+        factorMap.set(f.id, f)
+      }
+    }
+    const allTotpFactors = Array.from(factorMap.values())
 
     const verifiedFactor = allTotpFactors.find((f) => f.status === 'verified')
 
@@ -107,19 +146,23 @@ export default function MfaPage() {
     // Nessun fattore TOTP verificato: pulisci eventuali fattori unverified residui prima del nuovo enroll
     const unverifiedFactors = allTotpFactors.filter((f) => f.status !== 'verified')
     for (const staleFactor of unverifiedFactors) {
-      await supabase.auth.mfa.unenroll({ factorId: staleFactor.id })
+      try {
+        await supabase.auth.mfa.unenroll({ factorId: staleFactor.id })
+      } catch {
+        // Ignora eventuali errori di rimozione di fattori stantii
+      }
     }
 
     const { data: enrollData, error: enrollError } = await supabase.auth.mfa.enroll({
       factorType: 'totp',
-      friendlyName: 'AIutiamoci Authenticator',
+      friendlyName: `AIutiamoci Authenticator ${Date.now().toString(36)}`,
     })
 
     if (enrollError || !enrollData) {
       setErrorMessage(
         enrollError?.message || 'Impossibile avviare la configurazione 2FA TOTP.'
       )
-      setViewState('enroll_new')
+      setViewState('error')
       return
     }
 
@@ -203,6 +246,73 @@ export default function MfaPage() {
   const handleSignOut = async () => {
     await supabase.auth.signOut()
     window.location.href = '/login'
+  }
+
+  const handleReconfigureMfa = async () => {
+    if (!factorId) return
+    const confirmed = window.confirm(
+      'Vuoi rimuovere la configurazione 2FA attuale e generare un nuovo QR Code per Authenticator?'
+    )
+    if (!confirmed) return
+
+    setReconfiguring(true)
+    setErrorMessage(null)
+    try {
+      const { error: unenrollError } = await supabase.auth.mfa.unenroll({ factorId })
+      if (unenrollError) {
+        setErrorMessage(
+          unenrollError.message || 'Impossibile rimuovere il fattore 2FA corrente.'
+        )
+        return
+      }
+      setOtpCode('')
+      setQrCodeSrc('')
+      setTotpSecret('')
+      setSuccessMessage(null)
+      await initMfa()
+    } finally {
+      setReconfiguring(false)
+    }
+  }
+
+  const loadAdminMfaStatus = useCallback(async () => {
+    setAdminLoading(true)
+    setAdminActionMessage(null)
+    const res = await listWorkspaceMfaStatusAction()
+    if (res.success) {
+      setAdminUsers(res.users)
+    } else {
+      setAdminActionMessage(res.error || 'Impossibile caricare lo stato 2FA utenti.')
+    }
+    setAdminLoading(false)
+  }, [])
+
+  const handleToggleAdminPanel = () => {
+    const nextOpen = !adminPanelOpen
+    setAdminPanelOpen(nextOpen)
+    if (nextOpen) {
+      void loadAdminMfaStatus()
+    }
+  }
+
+  const handleResetUserMfa = async (targetUser: WorkspaceUserMfaStatus) => {
+    const confirmed = window.confirm(
+      `Vuoi resettare la 2FA di ${targetUser.fullName} (${targetUser.email})? Al prossimo accesso dovrà scansionare un nuovo QR Code.`
+    )
+    if (!confirmed) return
+
+    setResettingUserId(targetUser.id)
+    setAdminActionMessage(null)
+    const res = await resetUserMfaAction(targetUser.id)
+    if (res.success) {
+      setAdminActionMessage(
+        `2FA resettata per ${targetUser.fullName} (${res.removedCount} ${res.removedCount === 1 ? 'fattore rimosso' : 'fattori rimossi'}).`
+      )
+      await loadAdminMfaStatus()
+    } else {
+      setAdminActionMessage(res.error || 'Errore durante il reset 2FA.')
+    }
+    setResettingUserId(null)
   }
 
   const handleFormPointerMove = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -538,8 +648,37 @@ export default function MfaPage() {
                   </div>
                 )}
 
-                {viewState === 'verified_aal2' && (
+                {viewState === 'error' && (
                   <div className="space-y-5">
+                    <div className="p-4 rounded-md bg-red-950/50 border border-red-500/40 flex items-start gap-3">
+                      <ShieldAlert className="h-5 w-5 text-red-400 shrink-0 mt-0.5" />
+                      <div className="space-y-1">
+                        <p className="text-sm font-semibold text-[#f8fafc]">
+                          Errore configurazione 2FA
+                        </p>
+                        <p className="text-xs text-red-200/90 leading-relaxed">
+                          {errorMessage ||
+                            'Impossibile completare la verifica o generare il QR Code 2FA.'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setErrorMessage(null)
+                        void initMfa()
+                      }}
+                      className="w-full h-12 rounded-md bg-[#f8fafc] hover:bg-white text-[#090d16] font-semibold text-sm transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <RefreshCw className="h-4 w-4" />
+                      <span>Rigenera QR Code / Riprova</span>
+                    </button>
+                  </div>
+                )}
+
+                {viewState === 'verified_aal2' && (
+                  <div className="space-y-4">
                     <div className="p-4 rounded-md bg-emerald-950/40 border border-emerald-500/35 flex items-start gap-3">
                       <CheckCircle2 className="h-5 w-5 text-[#10b981] shrink-0 mt-0.5" />
                       <div className="space-y-1">
@@ -563,6 +702,110 @@ export default function MfaPage() {
                       <span>Vai alla piattaforma</span>
                       <ArrowRight className="h-4 w-4" />
                     </button>
+
+                    <button
+                      type="button"
+                      onClick={handleReconfigureMfa}
+                      disabled={reconfiguring}
+                      className="w-full h-10 rounded-md bg-[#0f172a]/75 hover:bg-[#1e293b]/80 border border-white/15 text-[#f8fafc] font-medium text-xs transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                    >
+                      {reconfiguring ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <RefreshCw className="h-3.5 w-3.5 text-[#94a3b8]" />
+                      )}
+                      <span>Riconfigura Authenticator (Nuovo QR Code)</span>
+                    </button>
+
+                    {isAdmin && (
+                      <div className="pt-2 border-t border-white/10">
+                        <button
+                          type="button"
+                          onClick={handleToggleAdminPanel}
+                          className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-md bg-[#0f172a]/75 hover:bg-[#1e293b]/70 border border-white/12 text-xs font-semibold text-[#f8fafc] transition-colors cursor-pointer"
+                        >
+                          <span className="flex items-center gap-2">
+                            <Users className="h-4 w-4 text-[#6366f1]" />
+                            <span>Gestione 2FA Utenti (Solo Admin)</span>
+                          </span>
+                          <ChevronDown
+                            className={`h-4 w-4 text-[#94a3b8] transition-transform ${
+                              adminPanelOpen ? 'rotate-180' : ''
+                            }`}
+                          />
+                        </button>
+
+                        {adminPanelOpen && (
+                          <div className="mt-2.5 p-3 rounded-md bg-[#0f172a]/80 border border-white/12 space-y-2.5">
+                            {adminActionMessage && (
+                              <div className="px-2.5 py-2 rounded bg-[#1e293b]/80 border border-white/10 text-[11px] text-[#f8fafc]">
+                                {adminActionMessage}
+                              </div>
+                            )}
+
+                            {adminLoading ? (
+                              <div className="py-4 flex items-center justify-center gap-2 text-xs text-[#94a3b8]">
+                                <Loader2 className="h-4 w-4 animate-spin text-[#6366f1]" />
+                                <span>Caricamento stato 2FA...</span>
+                              </div>
+                            ) : adminUsers.length === 0 ? (
+                              <p className="text-[11px] text-[#94a3b8] py-2 text-center">
+                                Nessun utente attivo trovato.
+                              </p>
+                            ) : (
+                              <div className="max-h-56 overflow-y-auto divide-y divide-white/10 pr-1">
+                                {adminUsers.map((u) => {
+                                  const isTotpActive = u.verifiedTotpCount > 0
+                                  const hasAnyFactor =
+                                    u.verifiedTotpCount > 0 || u.unverifiedTotpCount > 0
+                                  const isResetting = resettingUserId === u.id
+                                  return (
+                                    <div
+                                      key={u.id}
+                                      className="py-2 flex items-center justify-between gap-2 text-xs"
+                                    >
+                                      <div className="min-w-0">
+                                        <div className="flex items-center gap-1.5">
+                                          <span className="font-semibold text-[#f8fafc] truncate">
+                                            {u.fullName}
+                                          </span>
+                                          <span className="text-[10px] uppercase px-1.5 py-0.5 rounded bg-white/5 border border-white/10 text-[#94a3b8]">
+                                            {u.role}
+                                          </span>
+                                        </div>
+                                        <p className="text-[11px] text-[#94a3b8] truncate">
+                                          {u.email}
+                                        </p>
+                                      </div>
+
+                                      <div className="flex items-center gap-2 shrink-0">
+                                        <span
+                                          className={`text-[10px] font-semibold px-2 py-0.5 rounded border ${
+                                            isTotpActive
+                                              ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                                              : 'bg-white/5 text-[#94a3b8] border-white/10'
+                                          }`}
+                                        >
+                                          {isTotpActive ? 'Attiva' : 'Non configurata'}
+                                        </span>
+                                        <button
+                                          type="button"
+                                          disabled={!hasAnyFactor || isResetting}
+                                          onClick={() => handleResetUserMfa(u)}
+                                          className="px-2 py-1 rounded bg-red-950/60 hover:bg-red-900/70 border border-red-500/30 text-red-200 text-[11px] font-semibold transition-colors disabled:opacity-40 cursor-pointer"
+                                        >
+                                          {isResetting ? '...' : 'Resetta 2FA'}
+                                        </button>
+                                      </div>
+                                    </div>
+                                  )
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -602,6 +845,19 @@ export default function MfaPage() {
                         </>
                       )}
                     </button>
+
+                    <div className="p-3.5 rounded-md bg-[#0f172a]/60 border border-white/10 text-[11px] text-[#94a3b8] leading-relaxed">
+                      Hai cambiato telefono o non vedi più AIutiamoci su Google
+                      Authenticator? Contatta l&apos;amministratore (
+                      <a
+                        href="mailto:info@aiutiamoci.cloud"
+                        className="text-[#f8fafc] underline underline-offset-4 hover:text-[#6366f1]"
+                      >
+                        info@aiutiamoci.cloud
+                      </a>
+                      ) per il reset 2FA: al prossimo accesso potrai scansionare
+                      subito un nuovo QR Code.
+                    </div>
                   </form>
                 )}
 

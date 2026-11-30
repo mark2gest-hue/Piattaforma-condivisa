@@ -143,6 +143,7 @@ export function Navbar({
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+        if (currentUser.role === 'collaborator') return
         e.preventDefault()
         setIsCommandOpen(prev => !prev)
       } else if (e.key === 'Escape') {
@@ -151,7 +152,7 @@ export function Navbar({
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [])
+  }, [currentUser.role])
 
   useEffect(() => {
     setCurrentUser({
@@ -347,21 +348,23 @@ export function Navbar({
         </div>
 
         {/* Center Quick Search / Command Palette Trigger */}
-        <div className="hidden lg:flex items-center max-w-md w-full mx-6">
-          <button
-            type="button"
-            onClick={() => setIsCommandOpen(true)}
-            className="w-full h-8 pl-3 pr-2 flex items-center justify-between text-xs rounded-md border border-[#e5e3dc] dark:border-white/[0.08] bg-[#f7f6f3] dark:bg-[#141417] text-zinc-500 dark:text-zinc-400 hover:bg-white dark:hover:bg-[#1a1a1f] hover:border-zinc-300 dark:hover:border-white/20 transition-colors cursor-pointer"
-          >
-            <span className="flex items-center gap-2 truncate">
-              <Search className="h-3.5 w-3.5 text-zinc-400 dark:text-zinc-500 shrink-0" />
-              <span className="truncate">Cerca pagine, studenti, task o strumenti...</span>
-            </span>
-            <kbd className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-mono font-semibold bg-white dark:bg-[#1f1f24] text-zinc-600 dark:text-[#f4f4f5] rounded-sm border border-[#e5e3dc] dark:border-white/[0.08]">
-              ⌘K
-            </kbd>
-          </button>
-        </div>
+        {currentUser.role !== 'collaborator' && (
+          <div className="hidden lg:flex items-center max-w-md w-full mx-6">
+            <button
+              type="button"
+              onClick={() => setIsCommandOpen(true)}
+              className="w-full h-8 pl-3 pr-2 flex items-center justify-between text-xs rounded-md border border-[#e5e3dc] dark:border-white/[0.08] bg-[#f7f6f3] dark:bg-[#141417] text-zinc-500 dark:text-zinc-400 hover:bg-white dark:hover:bg-[#1a1a1f] hover:border-zinc-300 dark:hover:border-white/20 transition-colors cursor-pointer"
+            >
+              <span className="flex items-center gap-2 truncate">
+                <Search className="h-3.5 w-3.5 text-zinc-400 dark:text-zinc-500 shrink-0" />
+                <span className="truncate">Cerca pagine, studenti, task o strumenti...</span>
+              </span>
+              <kbd className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-mono font-semibold bg-white dark:bg-[#1f1f24] text-zinc-600 dark:text-[#f4f4f5] rounded-sm border border-[#e5e3dc] dark:border-white/[0.08]">
+                ⌘K
+              </kbd>
+            </button>
+          </div>
+        )}
 
         {/* Right User & Actions */}
         <div className="flex items-center gap-1 sm:gap-2 relative shrink-0">
@@ -621,7 +624,7 @@ export function Navbar({
       )}
 
       {/* COMMAND PALETTE MODAL (CMD + K) */}
-      {isCommandOpen && (
+      {isCommandOpen && currentUser.role !== 'collaborator' && (
         <div
           className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-start justify-center pt-20 p-4 animate-in fade-in duration-150"
           onClick={() => setIsCommandOpen(false)}

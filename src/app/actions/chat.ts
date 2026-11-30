@@ -1031,6 +1031,13 @@ export async function executeSlashCommandAction(input: {
 
     // 1. Comando /task: crea attività nel Kanban (/lavori)
     if (cmd === '/task') {
+      if (effectiveRole === 'collaborator') {
+        return {
+          success: false,
+          error: 'Il comando /task è riservato ai membri interni del team',
+        }
+      }
+
       if (!arg) {
         return {
           success: false,

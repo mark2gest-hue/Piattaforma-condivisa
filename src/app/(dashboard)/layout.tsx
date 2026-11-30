@@ -42,7 +42,10 @@ export default async function DashboardLayout({
   }
 
   const userName = resolveUserName(profile?.full_name, user?.user_metadata?.full_name, user?.email)
-  const userRole = profile?.role || user?.user_metadata?.role || 'dev'
+  const userRole =
+    user?.user_metadata?.role === 'collaborator'
+      ? 'collaborator'
+      : profile?.role || user?.user_metadata?.role || 'member'
   const userEmail = profile?.email || user?.email || ''
   const avatarUrl = profile?.avatar_url || user?.user_metadata?.avatar_url || null
 
