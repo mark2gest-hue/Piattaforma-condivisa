@@ -288,6 +288,7 @@ export interface Database {
           subject: string
           body_html: string | null
           body_text: string | null
+          attachments?: Json | null
           status: EmailStatus
           thread_id: string | null
           message_id: string | null
@@ -306,6 +307,7 @@ export interface Database {
           subject: string
           body_html?: string | null
           body_text?: string | null
+          attachments?: Json | null
           status?: EmailStatus
           thread_id?: string | null
           message_id?: string | null
@@ -324,6 +326,7 @@ export interface Database {
           subject?: string
           body_html?: string | null
           body_text?: string | null
+          attachments?: Json | null
           status?: EmailStatus
           thread_id?: string | null
           message_id?: string | null

@@ -38,12 +38,13 @@ import {
   Tag,
   ChevronDown,
   CornerUpLeft,
+  Download,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Avatar } from '@/components/ui/avatar'
 import { Input } from '@/components/ui/input'
-import { formatDate } from '@/lib/utils'
+import { formatDate, formatBytes } from '@/lib/utils'
 import { createClient } from '@/lib/supabase/client'
 import { Email, Profile } from '@/types/index'
 import { requestNotificationPermission, sendDesktopNotification } from '@/lib/notifications'
@@ -66,6 +67,7 @@ import {
   EmailAIAnalysis,
   getImapAccountsConfig,
   saveImapAccountsConfig,
+  getEmailAttachmentDownloadUrlAction,
 } from './actions'
 import { AVAILABLE_FROM_EMAILS, ArubaMailboxConfig, DEFAULT_IMAP_ACCOUNTS, DEFAULT_CUSTOM_FOLDERS, EmailFolder } from './constants'
 import { useRouter } from 'next/navigation'
@@ -87,6 +89,50 @@ function getToArray(to_address: any): string[] {
     return [to_address]
   }
   return []
+}
+
+interface EmailAttachmentMeta {
+  filename: string
+  contentType?: string
+  size?: number
+  storagePath: string
+}
+
+function getEmailAttachments(em: any): EmailAttachmentMeta[] {
+  const raw = em?.attachments
+  if (!Array.isArray(raw)) return []
+  return raw.filter(
+    (a: any): a is EmailAttachmentMeta =>
+      Boolean(a && typeof a.filename === 'string' && typeof a.storagePath === 'string')
+  )
+}
+
+function prepareEmailHtmlForIframe(rawHtml: string): string {
+  // Forza apertura di tutti i link in nuova scheda evitando navigazioni bloccate dentro l'iframe sandbox
+  const normalized = rawHtml.replace(
+    /\btarget\s*=\s*(['"])\s*(?:_self|_top|_parent)\s*\1/gi,
+    'target="_blank"'
+  )
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><base target="_blank" rel="noopener noreferrer"><style>body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:14px;line-height:1.6;color:#e4e4e7;background-color:transparent;padding:12px;margin:0;word-break:break-word;}a{color:#818cf8;text-decoration:underline;}p,div,span,td,th,li{color:inherit!important;}h1,h2,h3,h4,h5,h6{color:#f4f4f5!important;}img{max-width:100%;height:auto;}</style></head><body>${normalized}</body></html>`
+}
+
+function renderPlainTextWithLinks(text: string) {
+  const parts = text.split(/(https?:\/\/[^\s<>()"]+)/g)
+  return parts.map((part, idx) =>
+    /^https?:\/\//i.test(part) ? (
+      <a
+        key={idx}
+        href={part}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="text-indigo-600 dark:text-indigo-400 underline break-all hover:opacity-80"
+      >
+        {part}
+      </a>
+    ) : (
+      <span key={idx}>{part}</span>
+    )
+  )
 }
 
 export default function PostaCondivisaPage() {
@@ -127,6 +173,23 @@ export default function PostaCondivisaPage() {
   const [aiAnalysisMap, setAiAnalysisMap] = useState<Record<string, EmailAIAnalysis>>({})
   const [isAnalyzing, setIsAnalyzing] = useState(false)
   const [aiError, setAiError] = useState<string | null>(null)
+  const [downloadingAttachmentPath, setDownloadingAttachmentPath] = useState<string | null>(null)
+
+  const handleDownloadEmailAttachment = async (att: EmailAttachmentMeta) => {
+    try {
+      setDownloadingAttachmentPath(att.storagePath)
+      const res = await getEmailAttachmentDownloadUrlAction(att.storagePath, att.filename)
+      if (!res.success || !res.signedUrl) {
+        alert(res.error || 'Impossibile scaricare allegato.')
+        return
+      }
+      window.open(res.signedUrl, '_blank', 'noopener,noreferrer')
+    } catch (err: any) {
+      alert(err?.message || 'Errore durante il download.')
+    } finally {
+      setDownloadingAttachmentPath(null)
+    }
+  }
 
   // Selezione Multipla Email & Azioni Bulk
   const [selectedEmailIds, setSelectedEmailIds] = useState<Set<string>>(new Set())
@@ -1381,9 +1444,12 @@ export default function PostaCondivisaPage() {
                         </span>
                       </div>
                       <span
-                        className="text-[10px] text-zinc-400 dark:text-zinc-500 whitespace-nowrap shrink-0 tabular-nums"
+                        className="text-[10px] text-zinc-400 dark:text-zinc-500 whitespace-nowrap shrink-0 tabular-nums flex items-center gap-1"
                         style={{ fontFamily: 'var(--font-mono), monospace' }}
                       >
+                        {getEmailAttachments(em).length > 0 && (
+                          <Paperclip className="h-3 w-3 text-[#6366f1]" />
+                        )}
                         {em.created_at ? formatDate(em.created_at) : ''}
                       </span>
                     </div>
@@ -1681,11 +1747,48 @@ export default function PostaCondivisaPage() {
               </div>
 
               {/* Message Content */}
-              <div className="p-4 sm:p-6 flex-1 overflow-y-auto bg-white dark:bg-[#0d0d0f]">
+              <div className="p-4 sm:p-6 flex-1 overflow-y-auto bg-white dark:bg-[#0d0d0f] space-y-4">
+                {getEmailAttachments(selectedEmail).length > 0 && (
+                  <div className="p-3 rounded-lg border border-[#e5e3dc] dark:border-white/[0.08] bg-[#fafaf8] dark:bg-[#141417] space-y-2">
+                    <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#111113] dark:text-[#f4f4f5]">
+                      <Paperclip className="h-3.5 w-3.5 text-[#6366f1]" />
+                      <span>Allegati ({getEmailAttachments(selectedEmail).length})</span>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {getEmailAttachments(selectedEmail).map((att, idx) => {
+                        const isDownloading = downloadingAttachmentPath === att.storagePath
+                        return (
+                          <button
+                            key={`${att.storagePath}-${idx}`}
+                            type="button"
+                            disabled={isDownloading}
+                            onClick={() => handleDownloadEmailAttachment(att)}
+                            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-md border border-[#e5e3dc] dark:border-white/[0.1] bg-white dark:bg-[#1b1b20] hover:border-[#6366f1] text-xs text-[#111113] dark:text-[#f4f4f5] transition-colors cursor-pointer disabled:opacity-60"
+                          >
+                            {isDownloading ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#6366f1] shrink-0" />
+                            ) : (
+                              <Download className="h-3.5 w-3.5 text-[#6366f1] shrink-0" />
+                            )}
+                            <span className="font-medium truncate max-w-[200px] sm:max-w-[260px]">
+                              {att.filename}
+                            </span>
+                            {typeof att.size === 'number' && att.size > 0 && (
+                              <span className="text-[10px] text-zinc-400 font-mono">
+                                ({formatBytes(att.size)})
+                              </span>
+                            )}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 {viewMode === 'html' && selectedEmail.body_html ? (
                   <div className="rounded-md overflow-hidden bg-[#141417] p-2 border border-[#e5e3dc] dark:border-white/[0.08]">
                     <iframe
-                      srcDoc={`<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:14px;line-height:1.6;color:#e4e4e7;background-color:transparent;padding:12px;margin:0;word-break:break-word;}a{color:#818cf8;}p,div,span,td,th,li{color:inherit!important;}h1,h2,h3,h4,h5,h6{color:#f4f4f5!important;}</style></head><body>${selectedEmail.body_html}</body></html>`}
+                      srcDoc={prepareEmailHtmlForIframe(selectedEmail.body_html)}
                       className="w-full min-h-[280px] border-0 bg-transparent"
                       sandbox="allow-popups allow-popups-to-escape-sandbox"
                       title="Email Preview"
@@ -1693,9 +1796,11 @@ export default function PostaCondivisaPage() {
                   </div>
                 ) : (
                   <div className="text-sm text-[#111113] dark:text-[#f4f4f5] whitespace-pre-wrap leading-relaxed font-sans">
-                    {selectedEmail.body_text ||
-                      selectedEmail.body_html?.replace(/<[^>]*>?/gm, '') ||
-                      'Nessun contenuto in questo messaggio.'}
+                    {renderPlainTextWithLinks(
+                      selectedEmail.body_text ||
+                        selectedEmail.body_html?.replace(/<[^>]*>?/gm, '') ||
+                        'Nessun contenuto in questo messaggio.'
+                    )}
                   </div>
                 )}
               </div>

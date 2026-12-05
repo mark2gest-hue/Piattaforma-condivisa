@@ -76,8 +76,33 @@ export async function sendSystemSharedEmail(
 
     console.log(`[Email Success] Inviata tramite ${sendResult.provider} - ID: ${sendResult.messageId}`)
 
-    // Salva l'email inviata nel database Supabase
-    await (supabaseAdmin as any).from('emails').insert({
+    // Upload allegati inviati su Storage (best-effort) per renderli consultabili in /posta
+    const uploadedAttachments: Array<{ filename: string; contentType: string; size: number; storagePath: string }> = []
+    if (Array.isArray(formData.attachments) && formData.attachments.length > 0) {
+      const folderKey = `out_${Date.now()}`
+      for (let i = 0; i < formData.attachments.length; i++) {
+        const att = formData.attachments[i]
+        if (!att?.content || !att?.filename) continue
+        try {
+          const buf = Buffer.from(att.content, 'base64')
+          if (buf.length === 0 || buf.length > 15 * 1024 * 1024) continue
+          const cleanName = att.filename.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120) || `file_${i + 1}`
+          const storagePath = `email-attachments/${folderKey}/${i + 1}_${cleanName}`
+          const contentType = att.contentType || 'application/octet-stream'
+          const { error: upErr } = await supabaseAdmin.storage
+            .from('team-files')
+            .upload(storagePath, buf, { contentType, upsert: true })
+          if (!upErr) {
+            uploadedAttachments.push({ filename: att.filename, contentType, size: buf.length, storagePath })
+          }
+        } catch {
+          // Non bloccare il salvataggio email se upload allegato fallisce
+        }
+      }
+    }
+
+    // Salva l'email inviata nel database Supabase (fallback se la colonna attachments non è ancora stata migrata)
+    const baseInsert = {
       direction: 'outbound',
       from_address: chosenFrom,
       to_address: [formData.to],
@@ -87,7 +112,14 @@ export async function sendSystemSharedEmail(
       thread_id: formData.threadId || null,
       resend_id: sendResult.messageId,
       created_by: createdByUserId || null,
+    }
+    const { error: insertErr } = await (supabaseAdmin as any).from('emails').insert({
+      ...baseInsert,
+      ...(uploadedAttachments.length > 0 ? { attachments: uploadedAttachments } : {}),
     })
+    if (insertErr && String(insertErr.message || '').includes('attachments')) {
+      await (supabaseAdmin as any).from('emails').insert(baseInsert)
+    }
 
     return { success: true, resendId: sendResult.messageId, provider: sendResult.provider }
   } catch (error: any) {

@@ -11,6 +11,47 @@ function safeEqual(a: string, b: string): boolean {
   return bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB)
 }
 
+const BLOCKED_ATTACHMENT_EXTS = new Set(['exe', 'bat', 'cmd', 'sh', 'msi', 'dmg', 'app', 'scr', 'vbs', 'ps1'])
+const MAX_EMAIL_ATTACHMENT_BYTES = 15 * 1024 * 1024 // 15 MB
+
+async function uploadParsedAttachments(
+  supabase: any,
+  msgKey: string,
+  rawAttachments: any[] | undefined
+): Promise<Array<{ filename: string; contentType: string; size: number; storagePath: string }>> {
+  if (!Array.isArray(rawAttachments) || rawAttachments.length === 0) return []
+  const safeKey = msgKey.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80) || `msg_${Date.now()}`
+  const uploaded: Array<{ filename: string; contentType: string; size: number; storagePath: string }> = []
+
+  for (let idx = 0; idx < rawAttachments.length; idx++) {
+    const att = rawAttachments[idx]
+    if (!att || !att.content) continue
+    const buf = Buffer.isBuffer(att.content) ? att.content : Buffer.from(att.content)
+    const size = buf.length
+    if (size <= 0 || size > MAX_EMAIL_ATTACHMENT_BYTES) continue
+
+    const rawName = (att.filename || `allegato_${idx + 1}`).toString().trim()
+    const ext = (rawName.split('.').pop() || '').toLowerCase()
+    if (ext && BLOCKED_ATTACHMENT_EXTS.has(ext)) continue
+
+    const cleanName = rawName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120) || `file_${idx + 1}`
+    const storagePath = `email-attachments/${safeKey}/${idx + 1}_${cleanName}`
+    const contentType = (att.contentType || 'application/octet-stream').toString()
+
+    try {
+      const { error: uploadErr } = await supabase.storage
+        .from('team-files')
+        .upload(storagePath, buf, { contentType, upsert: true })
+      if (!uploadErr) {
+        uploaded.push({ filename: rawName, contentType, size, storagePath })
+      }
+    } catch (err: any) {
+      console.warn('[IMAP Sync] Errore upload allegato:', rawName, err?.message)
+    }
+  }
+  return uploaded
+}
+
 export async function GET(request: NextRequest) {
   return handleImapSync(request)
 }
@@ -136,11 +177,22 @@ async function handleImapSync(request: NextRequest) {
                 const msgId = parsed.messageId || `aruba_${acc.email}_${message.uid}`
 
                 // 1. Controlla se è già presente in emails (anche se in stato 'trash')
-                const { data: existing } = await supabase
+                let existing: any = null
+                const { data: exWithAtt, error: exErr } = await (supabase as any)
                   .from('emails')
-                  .select('id')
+                  .select('id, attachments')
                   .eq('message_id', msgId)
                   .maybeSingle()
+                if (exErr && String(exErr.message || '').includes('attachments')) {
+                  const { data: exFallback } = await supabase
+                    .from('emails')
+                    .select('id')
+                    .eq('message_id', msgId)
+                    .maybeSingle()
+                  existing = exFallback
+                } else {
+                  existing = exWithAtt
+                }
 
                 // 2. Controlla se è stata eliminata definitivamente in passato (blacklist anti-reimport)
                 const { data: isDeletedForever } = await supabase
@@ -164,8 +216,13 @@ async function handleImapSync(request: NextRequest) {
                   }
 
                   const createdAt = parsed.date ? parsed.date.toISOString() : new Date().toISOString()
+                  const uploadedAttachments = await uploadParsedAttachments(
+                    supabase,
+                    `${acc.email}_${message.uid}`,
+                    parsed.attachments
+                  )
 
-                  await (supabase as any).from('emails').insert({
+                  const baseRow = {
                     direction: 'inbound',
                     from_address: fromStr,
                     to_address: toList,
@@ -175,10 +232,37 @@ async function handleImapSync(request: NextRequest) {
                     status: 'received',
                     message_id: msgId,
                     created_at: createdAt,
+                  }
+
+                  const { error: insErr } = await (supabase as any).from('emails').insert({
+                    ...baseRow,
+                    attachments: uploadedAttachments,
                   })
+                  if (insErr && String(insErr.message || '').includes('attachments')) {
+                    await (supabase as any).from('emails').insert(baseRow)
+                  }
 
                   accountCount++
                   totalNewEmails++
+                } else if (
+                  existing?.id &&
+                  !exErr &&
+                  (!Array.isArray(existing.attachments) || existing.attachments.length === 0) &&
+                  Array.isArray(parsed.attachments) &&
+                  parsed.attachments.length > 0
+                ) {
+                  // Backfill allegati per email già sincronizzate prima della migrazione
+                  const uploadedAttachments = await uploadParsedAttachments(
+                    supabase,
+                    `${acc.email}_${message.uid}`,
+                    parsed.attachments
+                  )
+                  if (uploadedAttachments.length > 0) {
+                    await (supabase as any)
+                      .from('emails')
+                      .update({ attachments: uploadedAttachments })
+                      .eq('id', existing.id)
+                  }
                 }
               } catch (parseErr: any) {
                 console.error(`Errore parsing messaggio ${message.uid} per ${acc.email}:`, parseErr.message)

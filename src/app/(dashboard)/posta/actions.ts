@@ -1,6 +1,6 @@
 'use server'
 
-import { createClient } from '@/lib/supabase/server'
+import { createClient, createAdminClient } from '@/lib/supabase/server'
 import { requireAdmin, requireInternalMember } from '@/lib/supabase/auth-guards'
 import { autoIndexToSecondBrain } from '@/app/actions/knowledge'
 import { sendSystemSharedEmail } from '@/lib/shared-email-service'
@@ -500,6 +500,36 @@ export async function saveImapAccountsConfig(accounts: any[]): Promise<{ success
   } catch (err: any) {
     console.error('Errore saveImapAccountsConfig:', err)
     return { success: false, error: err.message }
+  }
+}
+
+/**
+ * Genera un Signed URL temporaneo (5 minuti) per scaricare un allegato email salvato su Storage.
+ * Riservato esclusivamente ai membri interni del team.
+ */
+export async function getEmailAttachmentDownloadUrlAction(
+  storagePath: string,
+  filename?: string
+): Promise<{ success: boolean; signedUrl?: string; error?: string }> {
+  try {
+    await requireInternalMember()
+    const cleanPath = (storagePath || '').trim()
+    if (!cleanPath.startsWith('email-attachments/') || cleanPath.includes('..')) {
+      return { success: false, error: 'Percorso allegato non valido.' }
+    }
+
+    const admin = createAdminClient()
+    const { data, error } = await admin.storage
+      .from('team-files')
+      .createSignedUrl(cleanPath, 300, { download: filename || true })
+
+    if (error || !data?.signedUrl) {
+      return { success: false, error: error?.message || 'Impossibile generare il link di download.' }
+    }
+
+    return { success: true, signedUrl: data.signedUrl }
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Errore download allegato.' }
   }
 }
 
