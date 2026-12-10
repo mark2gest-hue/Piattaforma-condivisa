@@ -1066,8 +1066,6 @@ function parseCrmClientMeta(client: any): {
   else if (client?.category === 'lead' || client?.status === 'prospect') defaultStage = 'nuovo_lead'
 
   let defaultVal = 0
-  if (client?.category === 'academy') defaultVal = 199
-  else if (client?.category === 'business') defaultVal = 1500
 
   return {
     stage: defaultStage,

@@ -52,7 +52,7 @@ const PIPELINE_COLUMNS: PipelineColumnDef[] = [
     id: 'call_fissata',
     title: 'Call Fissata',
     shortTitle: 'Call',
-    subtitle: 'Discovery / Demo',
+    subtitle: 'Appuntamenti prenotati',
     badgeColor:
       'bg-amber-500/10 text-amber-600 dark:text-amber-300 border-amber-500/20 dark:border-amber-500/25',
     accentColor: 'bg-amber-500',
@@ -117,9 +117,7 @@ function parseClientMeta(client: ClientRecord): {
   if (client.status === 'active') defaultStage = 'vinto'
   else if (client.category === 'lead' || client.status === 'prospect') defaultStage = 'nuovo_lead'
 
-  let defaultVal = 0
-  if (client.category === 'academy') defaultVal = 199
-  else if (client.category === 'business') defaultVal = 1500
+  const defaultVal = 0
 
   return {
     stage: defaultStage,
@@ -167,7 +165,7 @@ export default function ClientiRubricaPage() {
   const [formNotes, setFormNotes] = useState('')
   const [formStatus, setFormStatus] = useState<'active' | 'prospect' | 'inactive'>('active')
   const [formStage, setFormStage] = useState<PipelineStage>('nuovo_lead')
-  const [formDealValue, setFormDealValue] = useState<string | number>(199)
+  const [formDealValue, setFormDealValue] = useState<string | number>(0)
 
   const [isAdmin, setIsAdmin] = useState(false)
   const supabase = createClient()
@@ -294,7 +292,7 @@ export default function ClientiRubricaPage() {
     setFormNotes('')
     setFormStatus('active')
     setFormStage('nuovo_lead')
-    setFormDealValue(199)
+    setFormDealValue(0)
     setIsModalOpen(true)
   }
 
@@ -1204,7 +1202,7 @@ export default function ClientiRubricaPage() {
                     step="10"
                     value={formDealValue}
                     onChange={(e) => setFormDealValue(e.target.value)}
-                    placeholder="Es. 1500"
+                    placeholder="Es. 0 (da definire)"
                     className="text-xs bg-white dark:bg-[#141417] border-[#e5e3dc] dark:border-white/[0.1] font-mono font-bold rounded-md"
                   />
                 </div>

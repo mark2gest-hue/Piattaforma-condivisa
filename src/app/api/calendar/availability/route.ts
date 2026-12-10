@@ -306,7 +306,7 @@ export async function POST(request: Request) {
       const parts = cleanName.split(/\s+/)
       const firstName = parts[0] || 'Contatto'
       const lastName = parts.slice(1).join(' ') || ''
-      const dealValue = normalizedCallType === 'academy' ? 199 : 1500
+      const dealValue = 0
       const clientCategory: 'academy' | 'business' = normalizedCallType === 'academy' ? 'academy' : 'business'
 
       const crmNotes = `[STAGE:call_fissata|VAL:${dealValue}]\n📅 Call fissata per il ${cleanDate} alle ${cleanTime} (${callTypeLabel}). ${cleanNotes ? 'Argomento: ' + cleanNotes : ''}`.trim()
@@ -318,6 +318,20 @@ export async function POST(request: Request) {
         .maybeSingle()
 
       if (existingClient) {
+        const oldMatch =
+          typeof existingClient.notes === 'string'
+            ? existingClient.notes.match(/^\[STAGE:([a-z_]+)\|VAL:([0-9.]+)\]\s*/i)
+            : null
+        const preservedVal = oldMatch ? parseFloat(oldMatch[2]) || 0 : 0
+        const strippedNotes =
+          oldMatch && typeof existingClient.notes === 'string'
+            ? existingClient.notes.replace(oldMatch[0], '').trim()
+            : (existingClient.notes || '').trim()
+        const callHeader = `[STAGE:call_fissata|VAL:${preservedVal}]\n📅 Call fissata per il ${cleanDate} alle ${cleanTime} (${callTypeLabel}). ${cleanNotes ? 'Argomento: ' + cleanNotes : ''}`.trim()
+        const updatedNotes = strippedNotes
+          ? `${callHeader}\n---\n${strippedNotes}`
+          : callHeader
+
         await (supabaseAdmin
           .from('clients') as any)
           .update({
@@ -325,8 +339,8 @@ export async function POST(request: Request) {
             last_name: existingClient.last_name || lastName || undefined,
             phone: existingClient.phone || cleanPhone || undefined,
             company: existingClient.company || cleanCompany || undefined,
-            status: existingClient.status || 'prospect',
-            notes: existingClient.notes ? `${existingClient.notes}\n---\n${crmNotes}` : crmNotes,
+            status: existingClient.status === 'active' ? 'active' : 'prospect',
+            notes: updatedNotes,
           })
           .eq('id', existingClient.id)
       } else {

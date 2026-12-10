@@ -5033,7 +5033,7 @@ function CorsiInnerContent() {
                         <th className="py-2.5 px-4 min-w-[200px]">Email</th>
                         <th className="py-2.5 px-4 min-w-[160px]">Progresso / Lezione</th>
                         <th className="py-2.5 px-4 min-w-[160px]">Esperienza AI</th>
-                        <th className="py-2.5 px-4 min-w-[170px]">Obiettivo</th>
+                        <th className="py-2.5 px-4 min-w-[200px]">Corsi / Obiettivo</th>
                         <th className="py-2.5 px-4 min-w-[160px]">Blocco</th>
                         <th className="py-2.5 px-4 min-w-[160px]">Aspettativa</th>
                         <th className="py-2.5 px-4 min-w-[180px]">Fonte / Referral</th>
@@ -5056,9 +5056,10 @@ function CorsiInnerContent() {
                             const mExp = (reg.ai_experience || '').toLowerCase().includes(q)
                             const mBlk = (reg.blocker || '').toLowerCase().includes(q)
                             const raw = (reg.raw_answers as any) || {}
+                            const mCourses = (Array.isArray(raw.interested_courses) ? raw.interested_courses.join(' ') : '').toLowerCase().includes(q)
                             const mPhone = String(raw.phone || '').toLowerCase().includes(q)
                             const mRef = ((raw.referred_by || '') + ' ' + (raw.referral_source || raw.source || '')).toLowerCase().includes(q)
-                            return mName || mEmail || mPhone || mObj || mExp || mBlk || mRef
+                            return mName || mEmail || mPhone || mObj || mCourses || mExp || mBlk || mRef
                           }
                           return true
                         })
@@ -5153,8 +5154,29 @@ function CorsiInnerContent() {
                                 {reg.ai_experience || '—'}
                               </td>
 
-                              <td className="py-3.5 px-4 text-slate-300 truncate max-w-[170px]" title={reg.objective || ''}>
-                                {reg.objective || '—'}
+                              <td className="py-3.5 px-4 text-slate-300 max-w-[240px]" title={reg.objective || ''}>
+                                {Array.isArray(raw.interested_courses) && raw.interested_courses.length > 0 ? (
+                                  <div className="flex flex-col gap-1">
+                                    <div className="flex flex-wrap gap-1">
+                                      {raw.interested_courses.map((course: string) => (
+                                        <span
+                                          key={course}
+                                          className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 whitespace-nowrap"
+                                        >
+                                          {course}
+                                        </span>
+                                      ))}
+                                    </div>
+                                    {reg.objective &&
+                                      reg.objective !== raw.interested_courses.join(', ') && (
+                                        <span className="text-[11px] text-slate-400 truncate max-w-[220px]">
+                                          {reg.objective}
+                                        </span>
+                                      )}
+                                  </div>
+                                ) : (
+                                  <span className="truncate block max-w-[170px]">{reg.objective || '—'}</span>
+                                )}
                               </td>
 
                               <td className="py-3.5 px-4 text-slate-400 truncate max-w-[160px]" title={reg.blocker || ''}>

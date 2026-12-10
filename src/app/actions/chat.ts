@@ -1086,7 +1086,7 @@ export async function executeSlashCommandAction(input: {
       }
 
       // Estrazione importo opzionale (€2500 o 2500 alla fine della stringa)
-      let dealValue = 1500
+      let dealValue = 0
       let leadString = arg
 
       const valueMatch = arg.match(/(?:€\s*|\b)([0-9]+(?:[.,][0-9]{1,2})?)\s*(?:€)?$/i)

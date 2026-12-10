@@ -501,6 +501,7 @@ export async function submitCourseRegistrationAction(formData: {
   last_name?: string
   email: string
   phone?: string
+  interested_courses?: string[]
   ai_experience?: string
   objective?: string
   blocker?: string
@@ -542,14 +543,31 @@ export async function submitCourseRegistrationAction(formData: {
       }
     }
 
+    const selectedCourses = Array.isArray(formData.interested_courses)
+      ? formData.interested_courses.map((s) => s.trim()).filter(Boolean)
+      : Array.isArray(formData.raw_answers?.interested_courses)
+        ? formData.raw_answers.interested_courses
+            .map((s: any) => String(s).trim())
+            .filter(Boolean)
+        : []
+
+    if (selectedCourses.length === 0) {
+      return {
+        success: false,
+        error: 'Seleziona almeno un corso di interesse per procedere.',
+      }
+    }
+
     const supabaseAdmin = createAdminClient()
     const cleanName = `${firstName} ${lastName}`
+    const resolvedObjective = formData.objective || selectedCourses.join(', ')
 
     const rawAnswers = {
       ...(formData.raw_answers || {}),
       first_name: firstName,
       last_name: lastName,
       phone: cleanPhone,
+      interested_courses: selectedCourses,
       source: formData.referral_source || (formData.raw_answers?.source ?? 'Non specificata'),
       referral_source: formData.referral_source || (formData.raw_answers?.referral_source ?? 'Non specificata'),
       referred_by: formData.referred_by || (formData.raw_answers?.referred_by ?? null),
@@ -562,7 +580,7 @@ export async function submitCourseRegistrationAction(formData: {
         name: cleanName,
         email: cleanEmail,
         ai_experience: formData.ai_experience || 'Qualche prova',
-        objective: formData.objective || 'Migliorare il lavoro',
+        objective: resolvedObjective,
         blocker: formData.blocker || 'Non so da dove iniziare',
         expectation: formData.expectation || 'Voglio sperimentare e capire',
         raw_answers: rawAnswers,
@@ -583,7 +601,7 @@ export async function submitCourseRegistrationAction(formData: {
 
     await supabaseAdmin.from('tasks').insert({
       title: `Nuova Richiesta Registrazione Corso: ${cleanName}`,
-      description: `L'utente ${cleanName} (${cleanEmail}) ha completato il questionario di iscrizione.\nTelefono / WhatsApp: ${cleanPhone}\nEsperienza AI: ${formData.ai_experience}\nObiettivo: ${formData.objective}\nBlocco: ${formData.blocker}\nAspettativa: ${formData.expectation}${sourceInfo}${referralInfo}`,
+      description: `L'utente ${cleanName} (${cleanEmail}) ha completato il questionario di iscrizione.\nTelefono / WhatsApp: ${cleanPhone}\nCorsi richiesti: ${selectedCourses.join(', ')}\nEsperienza AI: ${formData.ai_experience}\nObiettivo: ${resolvedObjective}\nBlocco: ${formData.blocker}\nAspettativa: ${formData.expectation}${sourceInfo}${referralInfo}`,
       status: 'todo',
       priority: 'high',
     })
@@ -618,7 +636,9 @@ export async function submitCourseRegistrationAction(formData: {
             <div class="content">
               <p style="font-size: 15px; line-height: 1.6; margin-top: 0;">Ciao <strong>${cleanName}</strong>,</p>
               <p style="font-size: 14px; color: #475569; line-height: 1.6;">
-                Grazie per esserti registrato su <strong>aiutiamoci.cloud</strong>! La tua richiesta è stata presa in carico dal nostro team didattico e stiamo predisponendo la tua attivazione.
+                Grazie per esserti registrato su <strong>aiutiamoci.cloud</strong>!<br />
+                Percorsi selezionati: <strong>${selectedCourses.join(', ')}</strong>.<br />
+                Il nostro team ti contatterà a breve con programma, date di partenza e tutti i dettagli informativi.
               </p>
               <p style="font-size: 14px; color: #475569; line-height: 1.6;">
                 Nel frattempo, sei ufficialmente invitato a partecipare alla nostra prossima sessione live in videoconferenza:
@@ -640,7 +660,7 @@ export async function submitCourseRegistrationAction(formData: {
               </div>
 
               <p style="font-size: 13px; color: #64748b; line-height: 1.5; margin-bottom: 0;">
-                💡 <em>Non è necessaria alcuna installazione: puoi collegarti comodamente dal tuo computer o smartphone tramite browser. A breve riceverai anche l'abilitazione con il tuo codice studente personale.</em>
+                💡 <em>Non è necessaria alcuna installazione: puoi collegarti comodamente dal tuo computer o smartphone tramite browser. Per qualsiasi informazione puoi scrivere a info@aiutiamoci.cloud.</em>
               </p>
             </div>
             <div class="footer">
@@ -661,7 +681,8 @@ export async function submitCourseRegistrationAction(formData: {
 Ciao ${cleanName},
 
 Grazie per esserti registrato su aiutiamoci.cloud!
-La tua richiesta è stata presa in carico dal nostro team didattico.
+Percorsi selezionati: ${selectedCourses.join(', ')}.
+Il nostro team ti contatterà a breve con programma, date di partenza e tutti i dettagli informativi.
 
 Nel frattempo, sei invitato a partecipare alla nostra prossima sessione live in videoconferenza:
 
@@ -670,7 +691,6 @@ Nel frattempo, sei invitato a partecipare alla nostra prossima sessione live in 
 ${meetUrl}
 
 Non è necessaria alcuna installazione: la stanza funziona direttamente nel tuo browser.
-A breve riceverai anche la conferma definitiva con il tuo codice di accesso.
 
 ---
 aiutiamoci.cloud • Campus Formativo AI

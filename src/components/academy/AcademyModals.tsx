@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import {
   ArrowRight,
+  Check,
   CheckCircle2,
   CreditCard,
   ExternalLink,
@@ -26,6 +27,13 @@ import {
 export const ATOMA_PAYMENT_URL =
   process.env.NEXT_PUBLIC_ATOMA_PAYMENT_URL ||
   'https://www.atoma.com/product/ai-operativa-per-il-lavoro-percorso-pratico-di-16-ore/'
+
+const REGISTRATION_COURSE_OPTIONS = [
+  'Corso Base',
+  'Corso Pro Agentico',
+  'Corso Cybersecurity',
+  'Corso AI Locale',
+] as const
 
 interface AcademyModalsProps {
   isStudentModalOpen: boolean
@@ -273,11 +281,12 @@ export function AcademyModals({
     string | null
   >(null)
 
-  // 3. Iscrizione Masterclass AI Start
+  // 3. Iscrizione Corsi AIutiamoci
   const [firstNameInput, setFirstNameInput] = useState('')
   const [lastNameInput, setLastNameInput] = useState('')
   const [emailInput, setEmailInput] = useState('')
   const [phoneInput, setPhoneInput] = useState('')
+  const [selectedCourses, setSelectedCourses] = useState<string[]>([])
   const [enrollError, setEnrollError] = useState('')
   const [isSubmittingEnroll, setIsSubmittingEnroll] = useState(false)
   const [enrollSuccess, setEnrollSuccess] = useState(false)
@@ -391,6 +400,15 @@ export function AcademyModals({
     onOpenEnrollModal()
   }
 
+  const toggleCourseSelection = (course: string) => {
+    setSelectedCourses((prev) =>
+      prev.includes(course)
+        ? prev.filter((item) => item !== course)
+        : [...prev, course]
+    )
+    if (enrollError) setEnrollError('')
+  }
+
   const handleEnrollSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setEnrollError('')
@@ -412,6 +430,10 @@ export function AcademyModals({
       setEnrollError('Inserisci un numero di Telefono / WhatsApp valido.')
       return
     }
+    if (selectedCourses.length < 1) {
+      setEnrollError('Seleziona almeno un corso di interesse per procedere.')
+      return
+    }
 
     const fullName = `${firstName} ${lastName}`
 
@@ -423,8 +445,9 @@ export function AcademyModals({
         last_name: lastName,
         email,
         phone,
+        interested_courses: selectedCourses,
         ai_experience: 'Partecipante Masterclass',
-        objective: "Applicare l'AI nel lavoro",
+        objective: selectedCourses.join(', '),
         blocker: 'Nessuno',
         expectation: 'Imparare strumenti pratici',
         referral_source: 'Landing Page / Masterclass',
@@ -433,6 +456,7 @@ export function AcademyModals({
           first_name: firstName,
           last_name: lastName,
           phone,
+          interested_courses: selectedCourses,
           referred_by: referrerName.trim() || null,
           source: 'Sito Web AIutiamoci',
         },
@@ -443,6 +467,7 @@ export function AcademyModals({
         setLastNameInput('')
         setEmailInput('')
         setPhoneInput('')
+        setSelectedCourses([])
         setEnrollSuccess(true)
       } else {
         setEnrollError(
@@ -659,15 +684,15 @@ export function AcademyModals({
         </SplitGlassModalShell>
       )}
 
-      {/* 3. Modal Iscrizione Masterclass AI Start */}
+      {/* 3. Modal Iscrizione Corsi AIutiamoci */}
       {isEnrollModalOpen && (
         <SplitGlassModalShell
           onClose={onCloseEnrollModal}
           closeAriaLabel="Chiudi modale iscrizione"
-          badgeText="MASTERCLASS AI START"
-          trustNote="20 MODULI HD · TUTOR @AI 24/7 · ATTESTATO ATOMA"
-          eyebrow="ISCRIZIONE // PERCORSO OPERATIVO 16H"
-          title="Registrazione Masterclass AI Start"
+          badgeText="AIUTIAMOCI ACADEMY"
+          trustNote="CORSO BASE · PRO AGENTICO · CYBERSECURITY · AI LOCALE"
+          eyebrow="ISCRIZIONE // PRE-ISCRIZIONE & INFO CORSI"
+          title="Registrazione Corsi AIutiamoci"
           icon={<UserPlus className="h-3.5 w-3.5 text-[#6366f1]" />}
         >
           {enrollSuccess ? (
@@ -682,23 +707,14 @@ export function AcademyModals({
                     Registrazione completata
                   </h4>
                   <p className="text-[#94a3b8] leading-relaxed">
-                    Abbiamo registrato i tuoi dati per il percorso AI Start.
-                    Puoi completare subito l&apos;iscrizione ufficiale sul
-                    portale ATOMA oppure attendere le istruzioni via email.
+                    Abbiamo registrato i tuoi dati e i percorsi selezionati. Il
+                    nostro team ti contatterà a breve con programma, date di
+                    partenza a gennaio e dettagli.
                   </p>
                 </div>
               </div>
 
               <div className="flex flex-col gap-2.5 pt-2">
-                <a
-                  href={ATOMA_PAYMENT_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-full bg-[#f8fafc] hover:bg-white text-[#090d16] font-semibold h-11 rounded-md inline-flex items-center justify-center gap-2 transition-colors"
-                >
-                  <span>Procedi su Portale ATOMA</span>
-                  <ExternalLink className="h-4 w-4" />
-                </a>
                 <button
                   type="button"
                   onClick={() => {
@@ -707,9 +723,10 @@ export function AcademyModals({
                     setLastNameInput('')
                     setEmailInput('')
                     setPhoneInput('')
+                    setSelectedCourses([])
                     onCloseEnrollModal()
                   }}
-                  className="w-full h-10 rounded-md border border-white/15 text-[#94a3b8] hover:text-[#f8fafc] hover:bg-white/5 transition-colors cursor-pointer"
+                  className="w-full bg-[#f8fafc] hover:bg-white text-[#090d16] font-semibold h-11 rounded-md transition-colors cursor-pointer"
                 >
                   Chiudi
                 </button>
@@ -718,8 +735,7 @@ export function AcademyModals({
           ) : (
             <form onSubmit={handleEnrollSubmit} className="space-y-4 text-xs">
               <p className="text-[#94a3b8] leading-relaxed">
-                Compila i campi per registrarti alla Masterclass AI Start (20
-                lezioni HD + Tutor @AI 24/7 + Attestato ATOMA).
+                Compila i tuoi dati e seleziona i percorsi di tuo interesse.
               </p>
 
               {referrerName.trim() !== '' && (
@@ -825,6 +841,47 @@ export function AcademyModals({
                   placeholder="+39 333 0000000"
                   className="rounded-md h-11 bg-[#0f172a]/80 border-white/12 focus:border-[#6366f1] text-[#f8fafc] text-sm"
                 />
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="block font-semibold text-[#f8fafc]">
+                    Percorso / Corso di Interesse *
+                  </span>
+                  <span className="text-[11px] text-[#94a3b8]">
+                    Seleziona uno o più corsi
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {REGISTRATION_COURSE_OPTIONS.map((course) => {
+                    const isSelected = selectedCourses.includes(course)
+                    return (
+                      <button
+                        key={course}
+                        type="button"
+                        aria-pressed={isSelected}
+                        onClick={() => toggleCourseSelection(course)}
+                        className={`flex items-center gap-2.5 px-3 py-2.5 rounded-md border text-left text-xs font-medium transition-colors cursor-pointer ${
+                          isSelected
+                            ? 'border-[#6366f1] bg-[#6366f1]/20 text-white'
+                            : 'border-white/12 bg-[#0f172a]/80 text-[#cbd5e1] hover:border-white/25 hover:text-[#f8fafc]'
+                        }`}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={`h-4 w-4 rounded-[4px] border flex items-center justify-center shrink-0 transition-colors ${
+                            isSelected
+                              ? 'border-[#6366f1] bg-[#6366f1] text-white'
+                              : 'border-white/25 bg-transparent'
+                          }`}
+                        >
+                          {isSelected && <Check className="h-3 w-3 stroke-[3]" />}
+                        </span>
+                        <span className="leading-snug">{course}</span>
+                      </button>
+                    )
+                  })}
+                </div>
               </div>
 
               {enrollError && (
