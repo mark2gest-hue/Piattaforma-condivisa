@@ -1,9 +1,12 @@
 import crypto from 'crypto'
 import fs from 'fs'
+import os from 'os'
 import path from 'path'
+import { execFile } from 'child_process'
 import { createAdminClient } from '@/lib/supabase/server'
 import { getAllPushSubscriptions, sendWebPushNotification } from '@/lib/web-push'
 import { sendEmailWithFallback } from '@/lib/email-sender'
+import { getSelectableRecipientsAction } from '@/app/actions/event-invitations'
 
 const CHANNELS_LOCAL_FILE = path.join(process.cwd(), '.chat-channels.json')
 const COLLABORATORS_LOCAL_FILE = path.join(process.cwd(), '.chat-collaborators.json')
@@ -1021,4 +1024,561 @@ export async function replyTicketAsStaff(
   }
 
   return { ok: true, ticket: updatedTicket, message: newMessage }
+}
+
+const PM2_ALLOWLIST = new Set([
+  'aiutiamoci',
+  'lo-scudo',
+  'doctomark',
+  'impresa-aiutiamoci',
+  'cyber-shield-agent',
+])
+
+const FIXED_CLIENT_MEET_URL = 'https://meet.google.com/yme-pyws-osa'
+const CRM_VALID_STAGES = new Set(['nuovo_lead', 'call_fissata', 'preventivo', 'vinto'])
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+function parseCrmClientMeta(client: any): {
+  stage: string
+  dealValue: number
+  cleanNotes: string
+} {
+  const rawNotes = typeof client?.notes === 'string' ? client.notes : ''
+  const match = rawNotes.match(/^\[STAGE:([a-z_]+)\|VAL:([0-9.]+)\]\s*/i)
+  if (match) {
+    const parsedStage = match[1].toLowerCase()
+    const stage = CRM_VALID_STAGES.has(parsedStage) ? parsedStage : 'nuovo_lead'
+    const dealValue = parseFloat(match[2]) || 0
+    const cleanNotes = rawNotes.replace(match[0], '').trim()
+    return { stage, dealValue, cleanNotes }
+  }
+
+  let defaultStage = 'nuovo_lead'
+  if (client?.status === 'active') defaultStage = 'vinto'
+  else if (client?.category === 'lead' || client?.status === 'prospect') defaultStage = 'nuovo_lead'
+
+  let defaultVal = 0
+  if (client?.category === 'academy') defaultVal = 199
+  else if (client?.category === 'business') defaultVal = 1500
+
+  return {
+    stage: defaultStage,
+    dealValue: defaultVal,
+    cleanNotes: rawNotes.trim(),
+  }
+}
+
+export async function getSystemHealthForStaff(
+  actor: BridgeActorProfile
+): Promise<
+  | {
+      ok: true
+      host: {
+        ram: { totalGb: number; freeGb: number; usedPct: number; freePct: number }
+        disk: { totalGb: number; freeGb: number; usedPct: number }
+        loadAvg: { m1: number; m5: number; m15: number }
+        uptimeHours: number
+      }
+      pm2: {
+        available: boolean
+        processes: Array<{ name: string; status: string; restarts: number; memoryMb: number }>
+      }
+    }
+  | BridgeServiceError
+> {
+  if (actor.isCollaborator) {
+    return {
+      ok: false,
+      status: 403,
+      code: 'forbidden',
+      error: 'Staff access required',
+    }
+  }
+
+  const totalBytes = os.totalmem()
+  let availBytes = os.freemem()
+  try {
+    if (fs.existsSync('/proc/meminfo')) {
+      const meminfo = fs.readFileSync('/proc/meminfo', 'utf8')
+      const match = meminfo.match(/^MemAvailable:\s+(\d+)\s+kB/m)
+      if (match) {
+        const parsedBytes = Number(match[1]) * 1024
+        if (Number.isFinite(parsedBytes) && parsedBytes > 0) {
+          availBytes = parsedBytes
+        }
+      }
+    }
+  } catch {
+    // Fallback a os.freemem()
+  }
+
+  const totalGb = Math.round((totalBytes / 1073741824) * 10) / 10
+  const freeGb = Math.round((availBytes / 1073741824) * 10) / 10
+  const freePct = totalBytes > 0 ? Math.round((availBytes / totalBytes) * 100) : 0
+  const usedPct = Math.max(0, 100 - freePct)
+
+  let disk = { totalGb: 0, freeGb: 0, usedPct: 0 }
+  try {
+    const s = fs.statfsSync('/')
+    const diskTotalBytes = Number(s.blocks) * Number(s.bsize)
+    const diskFreeBytes = Number(s.bavail) * Number(s.bsize)
+    const diskTotalGb = Math.round((diskTotalBytes / 1073741824) * 10) / 10
+    const diskFreeGb = Math.round((diskFreeBytes / 1073741824) * 10) / 10
+    const diskUsedPct =
+      diskTotalBytes > 0 ? Math.round(((diskTotalBytes - diskFreeBytes) / diskTotalBytes) * 100) : 0
+    disk = { totalGb: diskTotalGb, freeGb: diskFreeGb, usedPct: diskUsedPct }
+  } catch {
+    // Fallback zeri se statfsSync fallisce
+  }
+
+  const [m1, m5, m15] = os.loadavg().map((n) => Math.round(n * 100) / 100)
+  const uptimeHours = Math.round((os.uptime() / 3600) * 10) / 10
+
+  const pm2Sock = path.join(process.env.PM2_HOME || path.join(os.homedir(), '.pm2'), 'rpc.sock')
+  let pm2: {
+    available: boolean
+    processes: Array<{ name: string; status: string; restarts: number; memoryMb: number }>
+  } = { available: false, processes: [] }
+
+  if (fs.existsSync(pm2Sock)) {
+    pm2 = await new Promise((resolve) => {
+      execFile('pm2', ['jlist'], { timeout: 3000 }, (err, stdout) => {
+        if (err || !stdout) {
+          resolve({ available: false, processes: [] })
+          return
+        }
+        try {
+          const parsed = JSON.parse(stdout)
+          if (!Array.isArray(parsed)) {
+            resolve({ available: false, processes: [] })
+            return
+          }
+          const processes = parsed
+            .filter((p: any) => typeof p?.name === 'string' && PM2_ALLOWLIST.has(p.name))
+            .map((p: any) => ({
+              name: p.name,
+              status: p?.pm2_env?.status || 'unknown',
+              restarts: Number(p?.pm2_env?.restart_time ?? 0),
+              memoryMb: Math.round(Number(p?.monit?.memory ?? 0) / 1048576),
+            }))
+          resolve({ available: true, processes })
+        } catch {
+          resolve({ available: false, processes: [] })
+        }
+      })
+    })
+  }
+
+  return {
+    ok: true,
+    host: {
+      ram: { totalGb, freeGb, usedPct, freePct },
+      disk,
+      loadAvg: { m1, m5, m15 },
+      uptimeHours,
+    },
+    pm2,
+  }
+}
+
+export async function listCalendarEventsForStaff(
+  actor: BridgeActorProfile,
+  params?: { from_date?: string; to_date?: string; limit?: number }
+): Promise<{ ok: true; events: any[] } | BridgeServiceError> {
+  if (actor.isCollaborator) {
+    return {
+      ok: false,
+      status: 403,
+      code: 'forbidden',
+      error: 'Staff access required',
+    }
+  }
+
+  const admin = createAdminClient()
+  let query = (admin.from('calendar_events') as any).select(
+    'id, title, description, event_date, event_time, category, created_at'
+  )
+
+  const fromDate = typeof params?.from_date === 'string' ? params.from_date.trim() : ''
+  if (/^\d{4}-\d{2}-\d{2}$/.test(fromDate)) {
+    query = query.gte('event_date', fromDate)
+  }
+
+  const toDate = typeof params?.to_date === 'string' ? params.to_date.trim() : ''
+  if (/^\d{4}-\d{2}-\d{2}$/.test(toDate)) {
+    query = query.lte('event_date', toDate)
+  }
+
+  const safeLimit = Math.min(50, Math.max(1, Number(params?.limit) || 20))
+  const { data, error } = await query
+    .order('event_date', { ascending: true })
+    .order('event_time', { ascending: true })
+    .limit(safeLimit)
+
+  if (error) {
+    return {
+      ok: false,
+      status: 500,
+      code: 'db_error',
+      error: error.message || 'Errore lettura eventi calendario',
+    }
+  }
+
+  return { ok: true, events: data || [] }
+}
+
+export async function searchCalendarRecipientsForStaff(
+  actor: BridgeActorProfile,
+  params?: { query?: string; emails?: string[] }
+): Promise<{ ok: true; recipients: any[] } | BridgeServiceError> {
+  if (actor.isCollaborator) {
+    return {
+      ok: false,
+      status: 403,
+      code: 'forbidden',
+      error: 'Staff access required',
+    }
+  }
+
+  const res = await getSelectableRecipientsAction()
+  let recipients: any[] = Array.isArray(res?.recipients) ? res.recipients : []
+
+  if (Array.isArray(params?.emails) && params.emails.length > 0) {
+    const emailSet = new Set(
+      params.emails
+        .filter((e): e is string => typeof e === 'string')
+        .map((e) => e.trim().toLowerCase())
+        .filter(Boolean)
+    )
+    if (emailSet.size > 0) {
+      recipients = recipients.filter(
+        (r) => typeof r?.email === 'string' && emailSet.has(r.email.trim().toLowerCase())
+      )
+    }
+  }
+
+  const q = typeof params?.query === 'string' ? params.query.trim().toLowerCase() : ''
+  if (q) {
+    recipients = recipients.filter((r) =>
+      [r?.name, r?.email, (r as any)?.label, (r as any)?.group].some(
+        (val) => typeof val === 'string' && val.toLowerCase().includes(q)
+      )
+    )
+  }
+
+  return { ok: true, recipients: recipients.slice(0, 30) }
+}
+
+export async function createCalendarEventForStaff(
+  actor: BridgeActorProfile,
+  params: {
+    title?: string
+    event_date?: string
+    event_time?: string
+    description?: string
+    room_id?: string
+    recipients?: string[]
+    send_invites?: boolean
+  }
+): Promise<
+  | {
+      ok: true
+      event: any
+      event_id: string
+      invites_sent: number
+      invites_failed: number
+    }
+  | BridgeServiceError
+> {
+  if (actor.isCollaborator) {
+    return {
+      ok: false,
+      status: 403,
+      code: 'forbidden',
+      error: 'Staff access required',
+    }
+  }
+
+  const title = typeof params?.title === 'string' ? params.title.trim() : ''
+  const eventDate = typeof params?.event_date === 'string' ? params.event_date.trim() : ''
+  const eventTime = typeof params?.event_time === 'string' ? params.event_time.trim() : ''
+
+  if (
+    !title ||
+    title.length > 160 ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(eventDate) ||
+    !/^\d{2}:\d{2}$/.test(eventTime)
+  ) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'invalid_params',
+      error: 'Parametri evento non validi (title 1..160, event_date YYYY-MM-DD, event_time HH:MM)',
+    }
+  }
+
+  const desc = typeof params?.description === 'string' ? params.description.trim() : ''
+  const finalDesc = desc.includes(FIXED_CLIENT_MEET_URL)
+    ? desc
+    : desc
+      ? `${desc}\n[MEET: ${FIXED_CLIENT_MEET_URL}]`
+      : `[MEET: ${FIXED_CLIENT_MEET_URL}]`
+
+  const admin = createAdminClient()
+  const { data: inserted, error: insertErr } = await (admin.from('calendar_events') as any)
+    .insert({
+      title,
+      event_date: eventDate,
+      event_time: eventTime,
+      description: finalDesc,
+      category: 'meeting',
+    })
+    .select('id, title, event_date, event_time, description, category')
+    .single()
+
+  if (insertErr || !inserted) {
+    return {
+      ok: false,
+      status: 500,
+      code: 'db_error',
+      error: insertErr?.message || 'Errore creazione evento calendario',
+    }
+  }
+
+  let invites_sent = 0
+  let invites_failed = 0
+
+  if (params?.send_invites === true && Array.isArray(params?.recipients)) {
+    const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+    const seen = new Set<string>()
+    const validEmails: string[] = []
+    for (const raw of params.recipients) {
+      if (typeof raw !== 'string') continue
+      const em = raw.trim().toLowerCase()
+      if (!emailRe.test(em) || seen.has(em)) continue
+      seen.add(em)
+      validEmails.push(em)
+      if (validEmails.length >= 10) break
+    }
+
+    const safeTitle = escapeHtml(title)
+    const safeDesc = desc ? `<p>${escapeHtml(desc).replace(/\n/g, '<br/>')}</p>` : ''
+    const html = `<div style="font-family:Inter,Arial,sans-serif;color:#0f172a;line-height:1.5"><h2>${safeTitle}</h2><p><strong>Data:</strong> ${escapeHtml(eventDate)}<br/><strong>Ora:</strong> ${escapeHtml(eventTime)}</p>${safeDesc}<p><a href="${FIXED_CLIENT_MEET_URL}">Accedi alla stanza Google Meet</a></p></div>`
+
+    for (const email of validEmails) {
+      try {
+        const mailRes = await sendEmailWithFallback({
+          from: 'AIutiamoci <info@aiutiamoci.cloud>',
+          to: email,
+          subject: `Invito: ${title} (${eventDate} ${eventTime})`,
+          html,
+        })
+        if (mailRes.success) {
+          invites_sent++
+        } else {
+          invites_failed++
+        }
+      } catch {
+        invites_failed++
+      }
+    }
+  }
+
+  return {
+    ok: true,
+    event: inserted,
+    event_id: inserted.id,
+    invites_sent,
+    invites_failed,
+  }
+}
+
+export async function searchCrmClientsForStaff(
+  actor: BridgeActorProfile,
+  params?: { query?: string; stage?: string; category?: string; limit?: number }
+): Promise<{ ok: true; clients: any[]; pipeline_total: number } | BridgeServiceError> {
+  if (actor.isCollaborator) {
+    return {
+      ok: false,
+      status: 403,
+      code: 'forbidden',
+      error: 'Staff access required',
+    }
+  }
+
+  const admin = createAdminClient()
+  const { data, error } = await (admin.from('clients') as any)
+    .select('id, first_name, last_name, email, phone, company, category, notes, status, created_at')
+    .order('created_at', { ascending: false })
+
+  if (error) {
+    return {
+      ok: false,
+      status: 500,
+      code: 'db_error',
+      error: error.message || 'Errore lettura clienti CRM',
+    }
+  }
+
+  const stageFilter = typeof params?.stage === 'string' ? params.stage.trim().toLowerCase() : ''
+  const categoryFilter =
+    typeof params?.category === 'string' ? params.category.trim().toLowerCase() : ''
+  const q = typeof params?.query === 'string' ? params.query.trim().toLowerCase() : ''
+
+  const parsedRows = (Array.isArray(data) ? data : []).map((c: any) => {
+    const meta = parseCrmClientMeta(c)
+    return { raw: c, ...meta }
+  })
+
+  const filtered = parsedRows.filter(({ raw, stage, cleanNotes }) => {
+    if (stageFilter && stage !== stageFilter) return false
+    if (categoryFilter && String(raw.category || '').toLowerCase() !== categoryFilter) return false
+    if (q) {
+      const haystacks = [raw.first_name, raw.last_name, raw.company, raw.email, cleanNotes]
+      if (!haystacks.some((v) => typeof v === 'string' && v.toLowerCase().includes(q))) {
+        return false
+      }
+    }
+    return true
+  })
+
+  const pipeline_total = filtered.reduce((acc, item) => acc + item.dealValue, 0)
+  const safeLimit = Math.min(30, Math.max(1, Number(params?.limit) || 15))
+  const sliced = filtered.slice(0, safeLimit).map(({ raw, stage, dealValue, cleanNotes }) => ({
+    id: raw.id,
+    name: `${raw.first_name || ''} ${raw.last_name || ''}`.trim() || raw.company || raw.email || '',
+    company: raw.company || null,
+    email: raw.email || '',
+    stage,
+    category: raw.category || '',
+    deal_value: dealValue,
+    notes: cleanNotes,
+  }))
+
+  return { ok: true, clients: sliced, pipeline_total }
+}
+
+export async function updateCrmClientForStaff(
+  actor: BridgeActorProfile,
+  params: { client_id?: string; stage?: string; deal_value?: number; append_note?: string }
+): Promise<{ ok: true; client: any; client_id: string } | BridgeServiceError> {
+  if (actor.isCollaborator) {
+    return {
+      ok: false,
+      status: 403,
+      code: 'forbidden',
+      error: 'Staff access required',
+    }
+  }
+
+  const clientId = typeof params?.client_id === 'string' ? params.client_id.trim() : ''
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(clientId)) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'invalid_client_id',
+      error: 'client_id UUID non valido',
+    }
+  }
+
+  let validStage: string | undefined
+  if (typeof params?.stage === 'string' && params.stage.trim()) {
+    const candidate = params.stage.trim().toLowerCase()
+    if (!CRM_VALID_STAGES.has(candidate)) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'invalid_stage',
+        error: 'Stage CRM non valido',
+      }
+    }
+    validStage = candidate
+  }
+
+  const admin = createAdminClient()
+  const { data: client, error: loadErr } = await (admin.from('clients') as any)
+    .select('id, first_name, last_name, email, company, category, notes, status')
+    .eq('id', clientId)
+    .maybeSingle()
+
+  if (loadErr) {
+    return {
+      ok: false,
+      status: 500,
+      code: 'db_error',
+      error: loadErr.message || 'Errore lettura cliente CRM',
+    }
+  }
+
+  if (!client) {
+    return {
+      ok: false,
+      status: 404,
+      code: 'client_not_found',
+      error: 'Cliente non trovato',
+    }
+  }
+
+  const current = parseCrmClientMeta(client)
+  const nextStage = validStage || current.stage
+  const finiteNumber =
+    typeof params?.deal_value === 'number' && Number.isFinite(params.deal_value)
+      ? params.deal_value
+      : undefined
+  const nextVal = finiteNumber ?? current.dealValue
+  const appendNote = typeof params?.append_note === 'string' ? params.append_note.trim() : ''
+  const nextCleanNotes = appendNote
+    ? current.cleanNotes
+      ? `${current.cleanNotes}\n${appendNote}`
+      : appendNote
+    : current.cleanNotes
+
+  const tag = `[STAGE:${nextStage}|VAL:${nextVal || 0}]`
+  const serializedNotes = nextCleanNotes ? `${tag}\n${nextCleanNotes}` : tag
+  const nextStatus =
+    nextStage === 'vinto' ? 'active' : client.status === 'inactive' ? 'inactive' : 'prospect'
+
+  const { error: updateErr } = await (admin.from('clients') as any)
+    .update({
+      notes: serializedNotes,
+      status: nextStatus,
+    })
+    .eq('id', clientId)
+
+  if (updateErr) {
+    return {
+      ok: false,
+      status: 500,
+      code: 'db_error',
+      error: updateErr.message || 'Errore aggiornamento cliente CRM',
+    }
+  }
+
+  const name =
+    `${client.first_name || ''} ${client.last_name || ''}`.trim() ||
+    client.company ||
+    client.email ||
+    ''
+
+  return {
+    ok: true,
+    client: {
+      id: clientId,
+      name,
+      company: client.company || null,
+      email: client.email || '',
+      stage: nextStage,
+      deal_value: nextVal,
+      notes: nextCleanNotes,
+    },
+    client_id: clientId,
+  }
 }

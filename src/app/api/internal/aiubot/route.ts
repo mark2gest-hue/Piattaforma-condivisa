@@ -8,6 +8,12 @@ import {
   listTicketsForStaff,
   readTicketForStaff,
   replyTicketAsStaff,
+  getSystemHealthForStaff,
+  listCalendarEventsForStaff,
+  searchCalendarRecipientsForStaff,
+  createCalendarEventForStaff,
+  searchCrmClientsForStaff,
+  updateCrmClientForStaff,
 } from '@/lib/aiubot-bridge-service'
 
 export const runtime = 'nodejs'
@@ -21,6 +27,12 @@ const ACTION_CAPABILITY_MAP: Record<string, { capability: string; scope: string 
   tickets_list: { capability: 'platform:tickets', scope: 'read' },
   ticket_read: { capability: 'platform:tickets', scope: 'read' },
   ticket_reply: { capability: 'platform:tickets', scope: 'write' },
+  system_health: { capability: 'platform:system', scope: 'read' },
+  calendar_events_list: { capability: 'platform:calendar', scope: 'read' },
+  calendar_recipients: { capability: 'platform:calendar', scope: 'read' },
+  calendar_create: { capability: 'platform:calendar', scope: 'write' },
+  crm_clients_search: { capability: 'platform:crm', scope: 'read' },
+  crm_client_update: { capability: 'platform:crm', scope: 'write' },
 }
 
 function extractBridgeToken(request: Request): string | null {
@@ -168,6 +180,97 @@ export async function POST(request: Request) {
     case 'ticket_reply': {
       const ticketId = body.ticket_id ?? body.ticketId
       const res = await replyTicketAsStaff(actor, ticketId, body.content, body.status)
+      if (!res.ok) {
+        return NextResponse.json(
+          { ok: false, code: res.code, error: res.error },
+          { status: res.status }
+        )
+      }
+      return NextResponse.json(res)
+    }
+
+    case 'system_health': {
+      const res = await getSystemHealthForStaff(actor)
+      if (!res.ok) {
+        return NextResponse.json(
+          { ok: false, code: res.code, error: res.error },
+          { status: res.status }
+        )
+      }
+      return NextResponse.json(res)
+    }
+
+    case 'calendar_events_list': {
+      const res = await listCalendarEventsForStaff(actor, {
+        from_date: body.from_date,
+        to_date: body.to_date,
+        limit: body.limit,
+      })
+      if (!res.ok) {
+        return NextResponse.json(
+          { ok: false, code: res.code, error: res.error },
+          { status: res.status }
+        )
+      }
+      return NextResponse.json(res)
+    }
+
+    case 'calendar_recipients': {
+      const res = await searchCalendarRecipientsForStaff(actor, {
+        query: body.query,
+        emails: body.emails,
+      })
+      if (!res.ok) {
+        return NextResponse.json(
+          { ok: false, code: res.code, error: res.error },
+          { status: res.status }
+        )
+      }
+      return NextResponse.json(res)
+    }
+
+    case 'calendar_create': {
+      const res = await createCalendarEventForStaff(actor, {
+        title: body.title,
+        event_date: body.event_date,
+        event_time: body.event_time,
+        description: body.description,
+        room_id: body.room_id,
+        recipients: body.recipients,
+        send_invites: body.send_invites,
+      })
+      if (!res.ok) {
+        return NextResponse.json(
+          { ok: false, code: res.code, error: res.error },
+          { status: res.status }
+        )
+      }
+      return NextResponse.json(res)
+    }
+
+    case 'crm_clients_search': {
+      const res = await searchCrmClientsForStaff(actor, {
+        query: body.query,
+        stage: body.stage,
+        category: body.category,
+        limit: body.limit,
+      })
+      if (!res.ok) {
+        return NextResponse.json(
+          { ok: false, code: res.code, error: res.error },
+          { status: res.status }
+        )
+      }
+      return NextResponse.json(res)
+    }
+
+    case 'crm_client_update': {
+      const res = await updateCrmClientForStaff(actor, {
+        client_id: body.client_id ?? body.clientId,
+        stage: body.stage,
+        deal_value: body.deal_value,
+        append_note: body.append_note,
+      })
       if (!res.ok) {
         return NextResponse.json(
           { ok: false, code: res.code, error: res.error },
