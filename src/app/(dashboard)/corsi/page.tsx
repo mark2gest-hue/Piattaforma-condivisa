@@ -713,6 +713,7 @@ function CorsiInnerContent() {
     sessionToken?: string
     cohortId?: string | null
   } | null>(null)
+  const [isStudentExamUnlocked, setIsStudentExamUnlocked] = useState<boolean>(false)
   const [activeCorporateCohort, setActiveCorporateCohort] = useState<CorporateCohort | null>(null)
   const [corporateCustomLessons, setCorporateCustomLessons] = useState<CorporateCustomLesson[]>([])
 
@@ -853,6 +854,8 @@ function CorsiInnerContent() {
       })
 
       if (res.success && res.completedLessons) {
+        const examUnlocked = Boolean((res as any).isExamUnlocked)
+        setIsStudentExamUnlocked(examUnlocked)
         const completedSet = new Set(res.completedLessons)
         const updated = AI_START_LESSONS.map((official) => ({
           ...official,
@@ -866,6 +869,9 @@ function CorsiInnerContent() {
         if (res.completedCheckpoints) {
           setPassedTests((prev) => {
             const nextTests = { ...prev, ...res.completedCheckpoints }
+            if (!res.completedCheckpoints?.final && !examUnlocked) {
+              nextTests.final = false
+            }
             try {
               localStorage.setItem('ti_aiuto_checkpoint_tests', JSON.stringify(nextTests))
             } catch (e) {}
@@ -1083,6 +1089,7 @@ function CorsiInnerContent() {
               if (check && !check.valid && check.reason && check.reason.includes('disattivato')) {
                 alert(`⚠️ ${check.reason}`)
                 setActiveStudent(null)
+                setIsStudentExamUnlocked(false)
                 localStorage.removeItem('ti_aiuto_active_student')
               }
             }).catch(() => {})
@@ -1112,6 +1119,7 @@ function CorsiInnerContent() {
         if (check && !check.valid && check.reason && check.reason.includes('disattivato')) {
           alert(`⚠️ ${check.reason}`)
           setActiveStudent(null)
+          setIsStudentExamUnlocked(false)
           localStorage.removeItem('ti_aiuto_active_student')
         }
       } catch (err) {
@@ -1448,8 +1456,8 @@ function CorsiInnerContent() {
   }, [])
 
   const handleOpenCheckpointTest = (testId: 'entry' | 'midterm' | 'final' | 'pro_chk1' | 'pro_chk2' | 'pro_chk3' | 'pro_final') => {
-    // Blocco temporaneo Esame Finale per integrazione con piattaforma Atoma
-    if (testId === 'final') {
+    // Blocco Esame Finale su piattaforma Atoma per gli studenti non sbloccati
+    if (testId === 'final' && !isStudentExamUnlocked && !isTeamMember) {
       alert(
         "🎓 ESAME FINALE & CERTIFICAZIONE UFFICIALE ATOMA\n\n" +
         "Come da accordi formativi, il test finale di valutazione e rilascio dell'Attestato Ufficiale di Certificazione sarà svolto direttamente sulla piattaforma formativa Atoma.\n\n" +
@@ -2629,6 +2637,7 @@ function CorsiInnerContent() {
                   size="sm"
                   onClick={() => {
                     setActiveStudent(null)
+                    setIsStudentExamUnlocked(false)
                     try {
                       localStorage.removeItem('ti_aiuto_active_student')
                     } catch (e) {}
@@ -3384,27 +3393,46 @@ function CorsiInnerContent() {
                     </div>
 
                     {/* 3. Esame Finale */}
-                    <div className={`p-2.5 rounded-xl border flex flex-col justify-between gap-2 transition-all ${passedTests.final ? 'border-emerald-500/50 bg-emerald-50/50 dark:bg-emerald-950/20' : !lessons.every(l => l.completed) ? 'opacity-60 border-slate-200 dark:border-slate-800' : 'border-purple-500/50 bg-purple-50/30 dark:bg-purple-950/20'}`}>
-                      <div className="flex items-center justify-between">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Modulo 20</span>
-                        <Badge variant="outline" className="text-purple-600 border-purple-500 text-[9px] px-1.5 py-0">
-                          PIATTAFORMA ATOMA
-                        </Badge>
-                      </div>
-                      <div>
-                        <h5 className="font-bold text-xs text-slate-900 dark:text-white">🎓 Esame Finale & Certificazione</h5>
-                        <p className="text-[10px] text-slate-500 line-clamp-1">Su Piattaforma Formativa Atoma</p>
-                      </div>
-                      <Button
-                        size="sm"
-                        disabled={!lessons.every(l => l.completed) && !isTeamMember}
-                        variant="default"
-                        onClick={() => handleOpenCheckpointTest('final')}
-                        className="w-full text-[11px] h-7 font-bold bg-purple-600 hover:bg-purple-700 text-white"
-                      >
-                        Info Esame Atoma
-                      </Button>
-                    </div>
+                    {(() => {
+                      const canTakeInternalFinalExam = isStudentExamUnlocked || isTeamMember
+                      return (
+                        <div className={`p-2.5 rounded-xl border flex flex-col justify-between gap-2 transition-all ${passedTests.final ? 'border-emerald-500/50 bg-emerald-50/50 dark:bg-emerald-950/20' : (!lessons.every(l => l.completed) && !canTakeInternalFinalExam) ? 'opacity-60 border-slate-200 dark:border-slate-800' : 'border-purple-500/50 bg-purple-50/30 dark:bg-purple-950/20'}`}>
+                          <div className="flex items-center justify-between">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Modulo 20</span>
+                            {canTakeInternalFinalExam ? (
+                              passedTests.final ? (
+                                <Badge className="bg-emerald-500 text-white text-[9px] px-1.5 py-0 gap-1">
+                                  <CheckCircle2 className="h-2.5 w-2.5" /> SUPERATO
+                                </Badge>
+                              ) : (
+                                <Badge variant="outline" className="text-purple-600 dark:text-purple-400 border-purple-500 text-[9px] px-1.5 py-0">
+                                  ESAME ABILITATO
+                                </Badge>
+                              )
+                            ) : (
+                              <Badge variant="outline" className="text-purple-600 border-purple-500 text-[9px] px-1.5 py-0">
+                                PIATTAFORMA ATOMA
+                              </Badge>
+                            )}
+                          </div>
+                          <div>
+                            <h5 className="font-bold text-xs text-slate-900 dark:text-white">🎓 Esame Finale & Certificazione</h5>
+                            <p className="text-[10px] text-slate-500 line-clamp-1">
+                              {canTakeInternalFinalExam ? 'Test Ufficiale 15 Domande • Soglia 80%' : 'Su Piattaforma Formativa Atoma'}
+                            </p>
+                          </div>
+                          <Button
+                            size="sm"
+                            disabled={canTakeInternalFinalExam ? false : (!lessons.every(l => l.completed) && !isTeamMember)}
+                            variant={canTakeInternalFinalExam && passedTests.final ? "outline" : "default"}
+                            onClick={() => handleOpenCheckpointTest('final')}
+                            className={`w-full text-[11px] h-7 font-bold ${canTakeInternalFinalExam && passedTests.final ? 'text-emerald-700 dark:text-emerald-300' : 'bg-purple-600 hover:bg-purple-700 text-white'}`}
+                          >
+                            {canTakeInternalFinalExam ? (passedTests.final ? 'Rivedi Esame ✓' : 'Sostieni Esame') : 'Info Esame Atoma'}
+                          </Button>
+                        </div>
+                      )
+                    })()}
                   </div>
                 )}
 
@@ -3610,7 +3638,7 @@ function CorsiInnerContent() {
                 )}
 
                 {/* Banner Completamento & Attestato */}
-                {((selectedCourseId === 'ai-start' && lessons.every((l) => l.completed) && passedTests.final) ||
+                {((selectedCourseId === 'ai-start' && (lessons.every((l) => l.completed) || isStudentExamUnlocked) && passedTests.final) ||
                   (selectedCourseId === 'ai-pro' && lessonsPro.every((l) => l.completed))) && (
                   <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-500/20 via-indigo-500/20 to-purple-500/20 border border-amber-500/40 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-xs">
                     <div className="flex items-center gap-3">

@@ -413,6 +413,9 @@ export async function syncStudentProgressAction(params: {
     if (mergedLessons.some((id) => id >= 11 && id <= 20)) {
       mergedCheckpoints.midterm = true
     }
+    if (!existing?.is_exam_unlocked && !existingCheckpoints.final) {
+      delete mergedCheckpoints.final
+    }
 
     const totalHours = Number((mergedLessons.length * 0.8).toFixed(1))
     const nowIso = new Date().toISOString()
@@ -458,6 +461,7 @@ export async function syncStudentProgressAction(params: {
       success: true,
       completedLessons: mergedLessons,
       completedCheckpoints: mergedCheckpoints,
+      isExamUnlocked: Boolean(existing?.is_exam_unlocked),
     }
   } catch (error: any) {
     console.error('Errore syncStudentProgressAction:', error)

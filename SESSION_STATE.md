@@ -1,7 +1,10 @@
 # SESSION_STATE.md — Piattaforma Team Condivisa & Agenti AI
 
-Ultimo aggiornamento: 2026-12-05 14:00 (`v2.8.0 • Build #151`)
+Ultimo aggiornamento: 2026-12-10 17:13 (`v2.8.0 • Build #152`)
 Stato corrente:
+- **Riattivazione Selettiva Esame Finale ATOMA su `/corsi` (`2026-12-10`, `v2.8.0 • Build #152`)**:
+  - **Server Action ([src/app/actions/student.ts](file:///Users/marco/Sviluppo/Progetti/Prgetto%20piattaforma%20lavoro%20condivisa/src/app/actions/student.ts))**: `syncStudentProgressAction` restituisce `isExamUnlocked` da `student_progress` e blocca il salvataggio di `completed_checkpoints.final` se lo studente non è sbloccato.
+  - **UI Studenti `/corsi` ([src/app/(dashboard)/corsi/page.tsx](file:///Users/marco/Sviluppo/Progetti/Prgetto%20piattaforma%20lavoro%20condivisa/src/app/(dashboard)/corsi/page.tsx))**: abilitazione selettiva dell'esame interno da 15 domande (`CHECKPOINT_TESTS.final`) e banner attestato quando `is_exam_unlocked === true` (o preview team); invariato l'avviso Atoma per gli altri studenti.
 - **Posta Condivisa `/posta` — Fix Link in Nuova Scheda + Gestione & Download Allegati (`2026-12-05`, `v2.8.0 • Build #151`)**:
   - **Migrazione SQL (`supabase/migrations/20261205140000_emails_attachments_jsonb.sql`)**: aggiunta colonna `attachments JSONB NOT NULL DEFAULT '[]'::jsonb` su `public.emails` (da eseguire in Supabase SQL Editor; codice resiliente con fallback anche prima dell'esecuzione).
   - **IMAP Sync & Invio ([src/app/api/email/imap-sync/route.ts](file:///Users/marco/Sviluppo/Progetti/Prgetto%20piattaforma%20lavoro%20condivisa/src/app/api/email/imap-sync/route.ts), [src/lib/shared-email-service.ts](file:///Users/marco/Sviluppo/Progetti/Prgetto%20piattaforma%20lavoro%20condivisa/src/lib/shared-email-service.ts))**: upload automatico allegati (esclusi eseguibili, max 15 MB) su `team-files/email-attachments/...` + backfill automatico su email già sincronizzate prive di allegati al prossimo sync IMAP.
