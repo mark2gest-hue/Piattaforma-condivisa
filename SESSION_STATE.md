@@ -1,7 +1,10 @@
 # SESSION_STATE.md — Piattaforma Team Condivisa & Agenti AI
 
-Ultimo aggiornamento: 2026-12-10 17:13 (`v2.8.0 • Build #152`)
+Ultimo aggiornamento: 2026-12-10 22:05 (`v2.8.0 • Build #153`)
 Stato corrente:
+- **Form Registrazione Masterclass — Campi Obbligatori Nome, Cognome, Email e Telefono (`2026-12-10`, `v2.8.0 • Build #153`)**:
+  - **UI Registrazione ([src/components/academy/AcademyModals.tsx](file:///Users/marco/Sviluppo/Progetti/Prgetto%20piattaforma%20lavoro%20condivisa/src/components/academy/AcademyModals.tsx))**: separati **Nome \*** e **Cognome \*** (`minLength=2`), reso obbligatorio **Telefono / WhatsApp \*** (`minLength=6`) insieme a **Email \*** con validazione client-side.
+  - **Backend & Tabella `/corsi` ([src/app/actions/student.ts](file:///Users/marco/Sviluppo/Progetti/Prgetto%20piattaforma%20lavoro%20condivisa/src/app/actions/student.ts), [src/app/(dashboard)/corsi/page.tsx](file:///Users/marco/Sviluppo/Progetti/Prgetto%20piattaforma%20lavoro%20condivisa/src/app/(dashboard)/corsi/page.tsx))**: validazione obbligatoria lato server in `submitCourseRegistrationAction`, inclusione telefono nella descrizione task e visualizzazione/ricerca telefono nella tabella iscritti.
 - **Riattivazione Selettiva Esame Finale ATOMA su `/corsi` (`2026-12-10`, `v2.8.0 • Build #152`)**:
   - **Server Action ([src/app/actions/student.ts](file:///Users/marco/Sviluppo/Progetti/Prgetto%20piattaforma%20lavoro%20condivisa/src/app/actions/student.ts))**: `syncStudentProgressAction` restituisce `isExamUnlocked` da `student_progress` e blocca il salvataggio di `completed_checkpoints.final` se lo studente non è sbloccato.
   - **UI Studenti `/corsi` ([src/app/(dashboard)/corsi/page.tsx](file:///Users/marco/Sviluppo/Progetti/Prgetto%20piattaforma%20lavoro%20condivisa/src/app/(dashboard)/corsi/page.tsx))**: abilitazione selettiva dell'esame interno da 15 domande (`CHECKPOINT_TESTS.final`) e banner attestato quando `is_exam_unlocked === true` (o preview team); invariato l'avviso Atoma per gli altri studenti.

@@ -274,7 +274,8 @@ export function AcademyModals({
   >(null)
 
   // 3. Iscrizione Masterclass AI Start
-  const [nameInput, setNameInput] = useState('')
+  const [firstNameInput, setFirstNameInput] = useState('')
+  const [lastNameInput, setLastNameInput] = useState('')
   const [emailInput, setEmailInput] = useState('')
   const [phoneInput, setPhoneInput] = useState('')
   const [enrollError, setEnrollError] = useState('')
@@ -394,16 +395,34 @@ export function AcademyModals({
     e.preventDefault()
     setEnrollError('')
 
-    if (!nameInput.trim() || !emailInput.trim()) {
-      setEnrollError('Inserisci nome completo ed email per procedere.')
+    const firstName = firstNameInput.trim()
+    const lastName = lastNameInput.trim()
+    const email = emailInput.trim()
+    const phone = phoneInput.trim()
+
+    if (firstName.length < 2 || lastName.length < 2) {
+      setEnrollError('Inserisci Nome e Cognome validi (almeno 2 caratteri ciascuno).')
       return
     }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+      setEnrollError('Inserisci un indirizzo email valido.')
+      return
+    }
+    if (phone.replace(/\D/g, '').length < 6) {
+      setEnrollError('Inserisci un numero di Telefono / WhatsApp valido.')
+      return
+    }
+
+    const fullName = `${firstName} ${lastName}`
 
     setIsSubmittingEnroll(true)
     try {
       const res = await submitCourseRegistrationAction({
-        name: nameInput.trim(),
-        email: emailInput.trim(),
+        name: fullName,
+        first_name: firstName,
+        last_name: lastName,
+        email,
+        phone,
         ai_experience: 'Partecipante Masterclass',
         objective: "Applicare l'AI nel lavoro",
         blocker: 'Nessuno',
@@ -411,13 +430,19 @@ export function AcademyModals({
         referral_source: 'Landing Page / Masterclass',
         referred_by: referrerName.trim() || undefined,
         raw_answers: {
-          phone: phoneInput.trim() || null,
+          first_name: firstName,
+          last_name: lastName,
+          phone,
           referred_by: referrerName.trim() || null,
           source: 'Sito Web AIutiamoci',
         },
       })
 
       if (res.success) {
+        setFirstNameInput('')
+        setLastNameInput('')
+        setEmailInput('')
+        setPhoneInput('')
         setEnrollSuccess(true)
       } else {
         setEnrollError(
@@ -678,6 +703,10 @@ export function AcademyModals({
                   type="button"
                   onClick={() => {
                     setEnrollSuccess(false)
+                    setFirstNameInput('')
+                    setLastNameInput('')
+                    setEmailInput('')
+                    setPhoneInput('')
                     onCloseEnrollModal()
                   }}
                   className="w-full h-10 rounded-md border border-white/15 text-[#94a3b8] hover:text-[#f8fafc] hover:bg-white/5 transition-colors cursor-pointer"
@@ -702,26 +731,53 @@ export function AcademyModals({
                 </div>
               )}
 
-              <div className="space-y-2">
-                <label
-                  htmlFor="academy-enroll-name"
-                  className="block font-semibold text-[#f8fafc]"
-                >
-                  Nome e Cognome *
-                </label>
-                <Input
-                  id="academy-enroll-name"
-                  name="enrollName"
-                  autoFocus
-                  required
-                  value={nameInput}
-                  onChange={(e) => {
-                    setNameInput(e.target.value)
-                    if (enrollError) setEnrollError('')
-                  }}
-                  placeholder="Es. Mario Rossi"
-                  className="rounded-md h-11 bg-[#0f172a]/80 border-white/12 focus:border-[#6366f1] text-[#f8fafc] text-sm"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-2">
+                  <label
+                    htmlFor="academy-enroll-first-name"
+                    className="block font-semibold text-[#f8fafc]"
+                  >
+                    Nome *
+                  </label>
+                  <Input
+                    id="academy-enroll-first-name"
+                    name="enrollFirstName"
+                    autoComplete="given-name"
+                    autoFocus
+                    required
+                    minLength={2}
+                    value={firstNameInput}
+                    onChange={(e) => {
+                      setFirstNameInput(e.target.value)
+                      if (enrollError) setEnrollError('')
+                    }}
+                    placeholder="Es. Mario"
+                    className="rounded-md h-11 bg-[#0f172a]/80 border-white/12 focus:border-[#6366f1] text-[#f8fafc] text-sm"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <label
+                    htmlFor="academy-enroll-last-name"
+                    className="block font-semibold text-[#f8fafc]"
+                  >
+                    Cognome *
+                  </label>
+                  <Input
+                    id="academy-enroll-last-name"
+                    name="enrollLastName"
+                    autoComplete="family-name"
+                    required
+                    minLength={2}
+                    value={lastNameInput}
+                    onChange={(e) => {
+                      setLastNameInput(e.target.value)
+                      if (enrollError) setEnrollError('')
+                    }}
+                    placeholder="Es. Rossi"
+                    className="rounded-md h-11 bg-[#0f172a]/80 border-white/12 focus:border-[#6366f1] text-[#f8fafc] text-sm"
+                  />
+                </div>
               </div>
 
               <div className="space-y-2">
@@ -735,6 +791,7 @@ export function AcademyModals({
                   id="academy-enroll-email"
                   name="enrollEmail"
                   type="email"
+                  autoComplete="email"
                   required
                   value={emailInput}
                   onChange={(e) => {
@@ -751,14 +808,20 @@ export function AcademyModals({
                   htmlFor="academy-enroll-phone"
                   className="block font-semibold text-[#f8fafc]"
                 >
-                  Telefono / WhatsApp (opzionale)
+                  Telefono / WhatsApp *
                 </label>
                 <Input
                   id="academy-enroll-phone"
                   name="enrollPhone"
                   type="tel"
+                  autoComplete="tel"
+                  required
+                  minLength={6}
                   value={phoneInput}
-                  onChange={(e) => setPhoneInput(e.target.value)}
+                  onChange={(e) => {
+                    setPhoneInput(e.target.value)
+                    if (enrollError) setEnrollError('')
+                  }}
                   placeholder="+39 333 0000000"
                   className="rounded-md h-11 bg-[#0f172a]/80 border-white/12 focus:border-[#6366f1] text-[#f8fafc] text-sm"
                 />

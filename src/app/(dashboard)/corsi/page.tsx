@@ -48,6 +48,7 @@ import {
   Bell,
   BellRing,
   Building2,
+  Phone,
 } from 'lucide-react'
 import { useTheme } from '@/components/theme-provider'
 import { Button } from '@/components/ui/button'
@@ -5055,8 +5056,9 @@ function CorsiInnerContent() {
                             const mExp = (reg.ai_experience || '').toLowerCase().includes(q)
                             const mBlk = (reg.blocker || '').toLowerCase().includes(q)
                             const raw = (reg.raw_answers as any) || {}
+                            const mPhone = String(raw.phone || '').toLowerCase().includes(q)
                             const mRef = ((raw.referred_by || '') + ' ' + (raw.referral_source || raw.source || '')).toLowerCase().includes(q)
-                            return mName || mEmail || mObj || mExp || mBlk || mRef
+                            return mName || mEmail || mPhone || mObj || mExp || mBlk || mRef
                           }
                           return true
                         })
@@ -5086,6 +5088,16 @@ function CorsiInnerContent() {
                                     )}
                                   </button>
                                 </div>
+                                {raw.phone && (
+                                  <a
+                                    href={`tel:${String(raw.phone).replace(/\s+/g, '')}`}
+                                    className="mt-1 inline-flex items-center gap-1.5 text-[11px] text-[#475569] dark:text-zinc-400 hover:text-[#111113] dark:hover:text-zinc-200 transition-colors"
+                                    title="Chiama Telefono / WhatsApp"
+                                  >
+                                    <Phone className="h-3 w-3 shrink-0" />
+                                    <span className="truncate max-w-[180px]">{String(raw.phone)}</span>
+                                  </a>
+                                )}
                               </td>
 
                               <td className="py-3.5 px-4">

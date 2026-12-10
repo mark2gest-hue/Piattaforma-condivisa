@@ -497,7 +497,10 @@ export async function getCourseRegistrationsAction() {
 
 export async function submitCourseRegistrationAction(formData: {
   name: string
+  first_name?: string
+  last_name?: string
   email: string
+  phone?: string
   ai_experience?: string
   objective?: string
   blocker?: string
@@ -507,12 +510,46 @@ export async function submitCourseRegistrationAction(formData: {
   raw_answers?: any
 }) {
   try {
+    let firstName = (formData.first_name || '').trim()
+    let lastName = (formData.last_name || '').trim()
+
+    if (!firstName || !lastName) {
+      const nameParts = (formData.name || '').trim().split(/\s+/).filter(Boolean)
+      const validParts = nameParts.filter((part) => part.length >= 2)
+      if (nameParts.length >= 2 && validParts.length >= 2) {
+        if (!firstName) firstName = nameParts[0]
+        if (!lastName) lastName = nameParts.slice(1).join(' ')
+      }
+    }
+
+    const cleanEmail = (formData.email || '').trim().toLowerCase()
+    const cleanPhone = (formData.phone || formData.raw_answers?.phone || '')
+      .toString()
+      .trim()
+
+    const isEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)
+    const isPhoneValid = cleanPhone.replace(/\D/g, '').length >= 6
+
+    if (
+      firstName.length < 2 ||
+      lastName.length < 2 ||
+      !isEmailValid ||
+      !isPhoneValid
+    ) {
+      return {
+        success: false,
+        error: 'Inserisci nome, cognome, email valida e numero di telefono/WhatsApp.',
+      }
+    }
+
     const supabaseAdmin = createAdminClient()
-    const cleanEmail = formData.email.trim().toLowerCase()
-    const cleanName = formData.name.trim()
+    const cleanName = `${firstName} ${lastName}`
 
     const rawAnswers = {
       ...(formData.raw_answers || {}),
+      first_name: firstName,
+      last_name: lastName,
+      phone: cleanPhone,
       source: formData.referral_source || (formData.raw_answers?.source ?? 'Non specificata'),
       referral_source: formData.referral_source || (formData.raw_answers?.referral_source ?? 'Non specificata'),
       referred_by: formData.referred_by || (formData.raw_answers?.referred_by ?? null),
@@ -546,7 +583,7 @@ export async function submitCourseRegistrationAction(formData: {
 
     await supabaseAdmin.from('tasks').insert({
       title: `Nuova Richiesta Registrazione Corso: ${cleanName}`,
-      description: `L'utente ${cleanName} (${cleanEmail}) ha completato il questionario di iscrizione.\nEsperienza AI: ${formData.ai_experience}\nObiettivo: ${formData.objective}\nBlocco: ${formData.blocker}\nAspettativa: ${formData.expectation}${sourceInfo}${referralInfo}`,
+      description: `L'utente ${cleanName} (${cleanEmail}) ha completato il questionario di iscrizione.\nTelefono / WhatsApp: ${cleanPhone}\nEsperienza AI: ${formData.ai_experience}\nObiettivo: ${formData.objective}\nBlocco: ${formData.blocker}\nAspettativa: ${formData.expectation}${sourceInfo}${referralInfo}`,
       status: 'todo',
       priority: 'high',
     })
